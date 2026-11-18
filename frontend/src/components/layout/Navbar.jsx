@@ -3,7 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { connectSocket } from '../../services/socket';
 import { notificationService } from '../../services';
-import { toast } from 'react-toastify';
+import UserAvatar from '../common/UserAvatar';
+import { notifications as toast } from '../../utils/notifications';
+import { BRAND } from '../../config/branding';
+import { Bell, ChevronDown, Clock3, LogOut, Menu, Settings, UserRound, X } from 'lucide-react';
 
 const timeAgo = (dateStr) => {
   const diff = (Date.now() - new Date(dateStr).getTime()) / 1000;
@@ -15,12 +18,14 @@ const timeAgo = (dateStr) => {
 };
 
 const Navbar = ({ onMenuToggle, menuOpen }) => {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const [bellOpen, setBellOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [notifs, setNotifs] = useState([]);
   const [unread, setUnread] = useState(0);
   const bellRef = useRef(null);
+  const profileRef = useRef(null);
 
   const loadNotifs = useCallback(async () => {
     if (!user) return;
@@ -37,11 +42,14 @@ const Navbar = ({ onMenuToggle, menuOpen }) => {
     loadNotifs();
   }, [loadNotifs]);
 
-  // Close bell dropdown when clicking outside
+  // Close dropdowns when clicking outside
   useEffect(() => {
     const onDocClick = (e) => {
       if (bellRef.current && !bellRef.current.contains(e.target)) {
         setBellOpen(false);
+      }
+      if (profileRef.current && !profileRef.current.contains(e.target)) {
+        setProfileOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -61,7 +69,12 @@ const Navbar = ({ onMenuToggle, menuOpen }) => {
     socket.off('new_message');
 
     socket.on('borrow_overdue', (data) => {
-      toast.error(`⏰ Book overdue! "${data.title}" was due — please return it to the library.`);
+      toast.error(
+        <span className="inline-flex items-center gap-2">
+          <Clock3 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          Book overdue! "{data.title}" was due — please return it to the library.
+        </span>
+      );
       loadNotifs();
     });
 
@@ -122,7 +135,7 @@ const Navbar = ({ onMenuToggle, menuOpen }) => {
   };
 
   return (
-    <nav className="relative bg-white text-gray-800 shadow-md border-b border-gray-100 lg:pl-1">
+    <nav className="sticky top-0 z-30 bg-white text-gray-800 shadow-md border-b border-gray-100 lg:pl-1">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center h-16">
           <div className="flex items-center gap-2 min-w-0">
@@ -132,10 +145,12 @@ const Navbar = ({ onMenuToggle, menuOpen }) => {
               aria-label="Toggle menu"
               className="lg:hidden w-10 h-10 rounded-lg bg-white/90 backdrop-blur shadow flex items-center justify-center text-gray-700 hover:bg-white transition"
             >
-              <span className="text-xl">{menuOpen ? '✕' : '☰'}</span>
+              {menuOpen
+                ? <X className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />
+                : <Menu className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />}
             </button>
-            <span className="w-9 h-9 rounded-xl bg-gray-100 flex items-center justify-center overflow-hidden">
-              <img src="/hope-logo.png" alt="Hope Haven" className="w-6 h-6 object-contain" />
+            <span className="min-w-0 truncate text-sm font-bold tracking-tight text-[#3f6115] sm:text-base">
+              {BRAND.name}
             </span>
           </div>
           <div className="flex items-center gap-3">
@@ -149,9 +164,9 @@ const Navbar = ({ onMenuToggle, menuOpen }) => {
                     aria-label="Notifications"
                     className="relative w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center text-xl hover:bg-gray-200 transition"
                   >
-                    🔔
+                    <Bell className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />
                     {unread > 0 && (
-                      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-[10px] font-bold flex items-center justify-center">
+                      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-2xs font-bold flex items-center justify-center">
                         {unread > 99 ? '99+' : unread}
                       </span>
                     )}
@@ -168,7 +183,7 @@ const Navbar = ({ onMenuToggle, menuOpen }) => {
                       </div>
                       <div className="max-h-96 overflow-y-auto">
                         {notifs.length === 0 ? (
-                          <p className="text-center text-gray-400 text-sm py-8">No notifications yet</p>
+                          <p className="text-center text-gray-500 text-sm py-8">No notifications yet</p>
                         ) : (
                           notifs.map((n) => (
                             <button
@@ -181,7 +196,7 @@ const Navbar = ({ onMenuToggle, menuOpen }) => {
                                 {n.title}
                               </p>
                               <p className="text-xs text-gray-600 mt-0.5 line-clamp-3">{n.message}</p>
-                              <p className="text-[10px] text-gray-400 mt-1">{timeAgo(n.created_at)}</p>
+                              <p className="text-2xs text-gray-500 mt-1">{timeAgo(n.created_at)}</p>
                             </button>
                           ))
                         )}
@@ -190,17 +205,45 @@ const Navbar = ({ onMenuToggle, menuOpen }) => {
                   )}
                 </div>
 
-                <div className="hidden sm:flex items-center gap-3 rounded-full">
-                  {/* Logout */}
+                {/* Profile menu — the navbar carries no Logout; signing out
+                    lives in Settings → Session only. */}
+                <div className="relative" ref={profileRef}>
                   <button
                     type="button"
-                    onClick={() => { logout(); navigate('/'); }}
-                    title="Logout"
-                    aria-label="Logout"
-                    className="inline-flex items-center justify-center gap-2 h-10 px-3 rounded-xl bg-red-500/90 text-white text-sm font-semibold hover:bg-red-600 transition shadow"
+                    onClick={() => setProfileOpen((v) => !v)}
+                    aria-label="Account menu"
+                    className="flex items-center gap-2.5 h-10 pl-1 pr-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 transition"
                   >
-                    <span className="hidden md:inline">Logout</span>
+                    <UserAvatar user={user} size="sm" className="!w-8 !h-8 !text-xs" />
+                    <span className="hidden md:block text-left">
+                      <span className="block text-xs font-semibold text-gray-800 leading-tight">{user.first_name} {user.last_name}</span>
+                      <span className="block text-2xs text-gray-500 leading-tight">{user.role ? user.role.charAt(0) + user.role.slice(1).toLowerCase() : ''}</span>
+                    </span>
+                    <ChevronDown className="h-4 w-4 text-gray-500" strokeWidth={1.9} aria-hidden="true" />
                   </button>
+                  {profileOpen && (
+                    <div className="absolute right-0 mt-2 w-52 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-2xl py-1 z-50">
+                      <div className="px-4 py-2.5 border-b border-gray-100">
+                        <p className="text-xs font-semibold text-gray-800 truncate">{user.first_name} {user.last_name}</p>
+                        <p className="text-2xs text-gray-500 truncate">{user.email || user.customer_id}</p>
+                      </div>
+                      {[
+                        { icon: UserRound, label: 'My Profile', to: '/settings' },
+                        { icon: Settings, label: 'Account Settings', to: '/settings?section=account' },
+                        { icon: LogOut, label: 'Session', to: '/settings?section=session' }
+                      ].map((item) => (
+                        <button
+                          key={item.label}
+                          type="button"
+                          onClick={() => { setProfileOpen(false); navigate(item.to); }}
+                          className="w-full flex items-center gap-2.5 px-4 py-2.5 text-left text-sm text-gray-700 hover:bg-gray-50 transition"
+                        >
+                          <item.icon className="h-4 w-4 text-gray-500" strokeWidth={1.9} aria-hidden="true" />
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </>
             )}

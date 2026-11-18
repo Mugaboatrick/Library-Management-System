@@ -1,0 +1,56 @@
+﻿
+> hope-haven-library-frontend@1.0.0 build
+> vite build
+
+node.exe : [33mThe CJS build of Vite's Node API is deprecated. See 
+https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.[39m
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([33mThe CJS bu...e details.[39m:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+[36mvite v5.4.21 [32mbuilding for production...[36m[39m
+transforming...
+[32mÔ£ô[39m 15 modules transformed.
+[31mx[39m Build failed in 3.71s
+[31merror during build:
+[31m[vite:esbuild] Transform failed with 2 errors:
+C:/Users/PatrickMugabo/Documents/hope haven school library management/frontend/src/pages/admin/Books.jsx:501:6: ERROR: 
+Unexpected closing "AdminLayout" tag does not match opening fragment tag
+C:/Users/PatrickMugabo/Documents/hope haven school library management/frontend/src/pages/admin/Books.jsx:502:3: ERROR: 
+Expected "}" but found ";"[31m
+file: [36mC:/Users/PatrickMugabo/Documents/hope haven school library 
+management/frontend/src/pages/admin/Books.jsx:501:6[31m
+[33m
+[33mUnexpected closing "AdminLayout" tag does not match opening fragment tag[33m
+499|          )}
+500|        </Modal>
+501|      </AdminLayout>
+   |        ^
+502|    );
+503|  };
+
+[33mExpected "}" but found ";"[33m
+500|        </Modal>
+501|      </AdminLayout>
+502|    );
+   |     ^
+503|  };
+504|  
+[31m
+    at failureErrorWithLog (C:\Users\PatrickMugabo\Documents\hope haven school library 
+management\frontend\node_modules\esbuild\lib\main.js:1472:15)
+    at C:\Users\PatrickMugabo\Documents\hope haven school library 
+management\frontend\node_modules\esbuild\lib\main.js:755:50
+    at responseCallbacks.<computed> (C:\Users\PatrickMugabo\Documents\hope haven school library 
+management\frontend\node_modules\esbuild\lib\main.js:622:9)
+    at handleIncomingPacket (C:\Users\PatrickMugabo\Documents\hope haven school library 
+management\frontend\node_modules\esbuild\lib\main.js:677:12)
+    at Socket.readFromStdout (C:\Users\PatrickMugabo\Documents\hope haven school library 
+management\frontend\node_modules\esbuild\lib\main.js:600:7)
+    at Socket.emit (node:events:509:28)
+    at addChunk (node:internal/streams/readable:563:12)
+    at readableAddChunkPushByteMode (node:internal/streams/readable:514:3)
+    at Readable.push (node:internal/streams/readable:394:5)
+    at Pipe.onStreamRead (node:internal/stream_base_commons:189:23)[39m

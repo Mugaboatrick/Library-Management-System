@@ -1,0 +1,43 @@
+import {
+  ArchiveRestore,
+  ArrowLeftRight,
+  Bell,
+  BookHeart,
+  BookCopy,
+  BookOpenText,
+  ChartNoAxesCombined,
+  HelpCircle,
+  House,
+  Info,
+  LibraryBig,
+  Mail,
+  QrCode,
+  Settings,
+  Sparkles,
+  Tags,
+  UserRound,
+  WalletCards
+} from 'lucide-react';
+
+export const ADMIN_QUICK_ACCESS = [
+  { key: 'users', title: 'Patron', description: 'Manage registered library accounts and roles.', to: '/admin/users', icon: UserRound },
+  { key: 'dear-book-club', title: 'DEAR Book Club', description: 'Manage the DEAR Book Club and its activities.', to: '/admin/dear-book-club', icon: BookHeart },
+  { key: 'education', title: 'Members & Login', description: 'Manage members, login access, and educational structure.', to: '/admin/members', icon: UserRound },
+  { key: 'qr-cards', title: 'QR Cards', description: 'View and manage member cards and QR codes.', to: '/admin/qr-cards', icon: QrCode },
+  { key: 'books', title: 'Books', description: 'Browse the catalogue, add books, and manage copies.', to: '/admin/books', icon: LibraryBig },
+  { key: 'retired-books', title: 'Replacement Copy', description: 'Review retired copies and restore eligible titles.', to: '/admin/retired-books', icon: ArchiveRestore },
+  { key: 'categories', title: 'Categories & Subjects', description: 'Organize books by category and subject.', to: '/admin/categories', icon: Tags },
+  { key: 'borrow', title: 'Borrow / Return', description: 'Issue books and process returns.', to: '/admin/borrow', icon: ArrowLeftRight },
+  { key: 'borrowings', title: 'Circulation Records', description: 'Review current and previous borrowing records.', to: '/admin/borrowings', icon: BookCopy },
+  { key: 'fines', title: 'Fines & Payments', description: 'Review fines and record payments.', to: '/admin/fines', icon: WalletCards },
+  { key: 'notifications', title: 'Notifications Center', description: 'Review and manage library notifications.', to: '/admin/notifications', icon: Bell },
+  { key: 'ebooks', title: 'E-books', description: 'Manage the digital book collection.', to: '/admin/ebooks', icon: BookOpenText },
+  { key: 'reports', title: 'Reports', description: 'View library reports and activity summaries.', to: '/admin/reports', icon: ChartNoAxesCombined },
+  { key: 'settings', title: 'Settings', description: 'Configure library and account settings.', to: '/settings', icon: Settings },
+  { key: 'contact', title: 'Contact Us', description: 'Find the school library contact information.', to: '/contact', icon: Mail },
+  { key: 'help', title: 'Help & Support', description: 'Learn how to use the library system.', to: '/how-it-works', icon: HelpCircle },
+  { key: 'home', title: 'Home', description: 'Visit the Hope Haven Library home page.', to: '/', icon: House },
+  { key: 'catalog', title: 'Catalog', description: 'Browse the public library catalogue.', to: '/catalog', icon: LibraryBig },
+  { key: 'about', title: 'About Us', description: 'Learn about Hope Haven Library.', to: '/about', icon: Info },
+  { key: 'features', title: 'Features', description: 'Explore the library system features.', to: '/features', icon: Sparkles }
+];

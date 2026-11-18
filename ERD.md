@@ -1,4 +1,4 @@
-# Hope Haven School Library — ERD
+# Hope Haven Library - ERD
 
 Generated from the live MySQL schema (15 tables). Render the Mermaid block at mermaid.live, or paste into any Markdown viewer/GitHub.
 

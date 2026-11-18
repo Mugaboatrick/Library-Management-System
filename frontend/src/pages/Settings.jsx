@@ -1,29 +1,34 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import AdminLayout from '../components/layout/AdminLayout';
 import UserLayout from '../components/layout/UserLayout';
 import UserAvatar from '../components/common/UserAvatar';
 import { authService } from '../services';
 import { useAuth } from '../context/AuthContext';
 import { authStorage } from '../services/authStorage';
+import { isAdminRole } from '../utils/userRoles';
 import { useTheme } from '../context/ThemeContext';
-import { toast } from 'react-toastify';
+import { notifications as toast } from '../utils/notifications';
+import { formatCurrencyTotals } from '../utils/currency';
+import AdminShelfLocations from './admin/ShelfLocations';
+import { BRAND } from '../config/branding';
 
 const MENU = [
   { key: 'account', icon: '', label: 'Account Information', desc: 'Profile details & photo' },
   { key: 'activity', icon: '', label: 'Activity Snapshot', desc: 'Borrowings & fines' },
-  { key: 'library', icon: '', label: 'Hope Haven School Library', desc: 'About the system' },
+  { key: 'library', icon: '', label: BRAND.name, desc: 'About the system' },
   { key: 'appearance', icon: '', label: 'Appearance', desc: 'Day or Night mode' },
   // Librarian-only. Students and teachers must ask a librarian to reset it,
   // so the section is withheld from them rather than just disabled.
   { key: 'security', icon: '', label: 'Change Password', desc: 'Update your password', roles: ['LIBRARIAN'] },
+  { key: 'shelf-locations', icon: '', label: 'Shelf Location Management', desc: 'Manage book storage shelves', roles: ['LIBRARIAN'] },
   { key: 'session', icon: '', label: 'Session', desc: 'Signing out & session info' }
 ];
 
-const STRONG_PASSWORD_RE = /.{4,}/;
+const STRONG_PASSWORD_RE = /.{8,}/;
 
 const passwordStrengthError = (p) => {
-  if (!p || p.length < 4) return 'Password must be at least 4 characters';
+  if (!p || p.length < 8) return 'Password must be at least 8 characters';
   return null;
 };
 
@@ -38,7 +43,14 @@ const Settings = () => {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
 
-  const isLibrarian = user?.role === 'LIBRARIAN';
+  const isLibrarian = isAdminRole(user?.role, user?.is_admin);
+  const [searchParams] = useSearchParams();
+
+  // Deep links such as /settings?section=session (from the navbar profile menu)
+  useEffect(() => {
+    const section = searchParams.get('section');
+    if (section) setActive(section);
+  }, [searchParams]);
 
   useEffect(() => {
     authService.getMe()
@@ -135,7 +147,7 @@ const Settings = () => {
             <table className="w-full text-sm">
               <tbody className="divide-y divide-gray-100">
                 <tr>
-                  <th className="text-left px-4 py-3 text-xs text-gray-400 font-medium uppercase w-44">Profile Picture</th>
+                  <th className="text-left px-4 py-3 text-xs text-gray-500 font-medium uppercase w-44">Profile Picture</th>
                   <td className="px-4 py-3">
                     <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                       <UserAvatar user={user || me?.user} size="lg" />
@@ -145,7 +157,7 @@ const Settings = () => {
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
                           disabled={uploading}
-                          className="px-3 py-1.5 rounded-lg bg-[#2d6f2d] text-white text-xs font-medium hover:bg-green-700 transition disabled:opacity-60"
+                          className="px-3 py-1.5 rounded-lg bg-[#3f6115] text-white text-xs font-medium hover:bg-green-700 transition disabled:opacity-60"
                         >
                           {uploading ? 'Uploading...' : ' Change photo'}
                         </button>
@@ -163,41 +175,41 @@ const Settings = () => {
                   </td>
                 </tr>
                 <tr>
-                  <th className="text-left px-4 py-3 text-xs text-gray-400 font-medium uppercase">Customer ID</th>
+                  <th className="text-left px-4 py-3 text-xs text-gray-500 font-medium uppercase">Customer ID</th>
                   <td className="px-4 py-3">
                     <span className="font-mono font-semibold text-gray-800 bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1 text-sm">{user?.customer_id || me?.user?.customer_id || '-'}</span>
                   </td>
                 </tr>
                 <tr>
-                  <th className="text-left px-4 py-3 text-xs text-gray-400 font-medium uppercase">Email Address</th>
+                  <th className="text-left px-4 py-3 text-xs text-gray-500 font-medium uppercase">Email Address</th>
                   <td className="px-4 py-3 font-semibold text-gray-800">{user?.email || '-'}</td>
                 </tr>
                 <tr>
-                  <th className="text-left px-4 py-3 text-xs text-gray-400 font-medium uppercase">Phone</th>
+                  <th className="text-left px-4 py-3 text-xs text-gray-500 font-medium uppercase">Phone</th>
                   <td className="px-4 py-3 font-semibold text-gray-800">{user?.phone || me?.user?.phone || '-'}</td>
                 </tr>
                 <tr>
-                  <th className="text-left px-4 py-3 text-xs text-gray-400 font-medium uppercase">Role</th>
+                  <th className="text-left px-4 py-3 text-xs text-gray-500 font-medium uppercase">Role</th>
                   <td className="px-4 py-3">
                     <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-green-50 text-green-700 border border-green-200">{roleLabel || '-'}</span>
                   </td>
                 </tr>
                 <tr>
-                  <th className="text-left px-4 py-3 text-xs text-gray-400 font-medium uppercase">Member Since</th>
+                  <th className="text-left px-4 py-3 text-xs text-gray-500 font-medium uppercase">Member Since</th>
                   <td className="px-4 py-3 font-semibold text-gray-800">{memberSince}</td>
                 </tr>
                 <tr>
-                  <th className="text-left px-4 py-3 text-xs text-gray-400 font-medium uppercase">QR Card</th>
+                  <th className="text-left px-4 py-3 text-xs text-gray-500 font-medium uppercase">QR Card</th>
                   <td className="px-4 py-3 font-semibold text-gray-800">
                     {me?.card ? (
                       <>
-                        <span className="font-mono text-[#2d6f2d]">{me.card.card_number}</span>
-                        <span className={`ml-2 px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${me.card.status === 'ACTIVE' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                        <span className="font-mono text-[#3f6115]">{me.card.card_number}</span>
+                        <span className={`ml-2 px-2.5 py-0.5 rounded-full text-2xs font-semibold ${me.card.status === 'ACTIVE' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                           {me.card.status}
                         </span>
                       </>
                     ) : (
-                      <span className="text-gray-400">No card</span>
+                      <span className="text-gray-500">No card</span>
                     )}
                   </td>
                 </tr>
@@ -220,29 +232,30 @@ const Settings = () => {
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm flex items-center gap-4">
           <div>
-            <p className="text-2xl font-bold text-red-600">{me?.unpaidFines ?? 0} <span className="text-sm">RWF</span></p>
+            <p className="text-lg font-bold text-red-600">{formatCurrencyTotals(me?.unpaidFinesByCurrency || { RWF: me?.unpaidFines ?? 0 })}</p>
             <p className="text-xs text-gray-500 uppercase tracking-wide font-medium">Unpaid fines</p>
           </div>
         </div>
       </div>
-      <p className="text-xs text-gray-400">These numbers update live from your library account.</p>
+      <p className="text-xs text-gray-500">These numbers update live from your library account.</p>
     </div>
   );
 
   const LibraryTab = (
     <div className="bg-white rounded-xl border border-gray-200 p-8 shadow-sm text-center">
-      <h3 className="text-2xl font-extrabold text-[#2d6f2d]">Hope Haven School Library</h3>
-      <p className="text-sm text-gray-500 mt-1">Smart Library Management System</p>
+      <h3 className="text-2xl font-extrabold text-[#3f6115]">{BRAND.name}</h3>
+      <p className="text-sm text-gray-500 mt-1">{BRAND.description}</p>
+      <p className="mt-2 text-sm font-semibold text-[#57841f]">{BRAND.tagline}</p>
       <p className="text-sm text-gray-600 max-w-md mx-auto mt-4 leading-relaxed">
         A complete digital solution for modern school libraries: QR access cards, instant borrowing,
         automatic fines, digital e-books and live reports.
       </p>
       <div className="flex flex-wrap justify-center gap-2 mt-5">
         {['QR Login', 'Auto Fines', 'E-Book Reader', 'Live Reports'].map((f) => (
-          <span key={f} className="px-3 py-1 rounded-full bg-green-50 text-[#2d6f2d] text-xs font-semibold border border-green-200">{f}</span>
+          <span key={f} className="px-3 py-1 rounded-full bg-green-50 text-[#3f6115] text-xs font-semibold border border-green-200">{f}</span>
         ))}
       </div>
-      <div className="mt-5 text-[11px] text-gray-400">Kept safe &amp; up to date for your library.</div>
+      <div className="mt-5 text-xs text-gray-500">Kept safe &amp; up to date for your library.</div>
     </div>
   );
 
@@ -266,7 +279,7 @@ const Settings = () => {
               type="password"
               value={passwordForm.new_password}
               onChange={(e) => setPasswordForm({ ...passwordForm, new_password: e.target.value })}
-              placeholder="At least 4 characters"
+              placeholder="At least 8 characters"
               className="w-full px-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-green-500"
               required
             />
@@ -284,7 +297,7 @@ const Settings = () => {
           <button
             type="submit"
             disabled={saving}
-            className="w-full px-6 py-2.5 rounded-lg font-semibold text-white bg-[#2d6f2d] hover:bg-green-700 disabled:opacity-50 transition"
+            className="w-full px-6 py-2.5 rounded-lg font-semibold text-white bg-[#3f6115] hover:bg-green-700 disabled:opacity-50 transition"
           >
             {saving ? 'Updating...' : ' Update Password'}
           </button>
@@ -309,7 +322,7 @@ const Settings = () => {
               }`}
             >
               <div className="flex items-center justify-between mb-4">
-                {theme === 'light' && <span className="px-2 py-0.5 rounded-full bg-green-600 text-white text-[10px] font-semibold">ACTIVE</span>}
+                {theme === 'light' && <span className="px-2 py-0.5 rounded-full bg-green-600 text-white text-2xs font-semibold">ACTIVE</span>}
               </div>
               <div className="font-bold text-gray-800">Day Mode</div>
               <div className="text-xs text-gray-500 mt-1">Bright white background, perfect for daytime.</div>
@@ -322,13 +335,13 @@ const Settings = () => {
               }`}
             >
               <div className="flex items-center justify-between mb-4">
-                {theme === 'dark' && <span className="px-2 py-0.5 rounded-full bg-green-600 text-white text-[10px] font-semibold">ACTIVE</span>}
+                {theme === 'dark' && <span className="px-2 py-0.5 rounded-full bg-green-600 text-white text-2xs font-semibold">ACTIVE</span>}
               </div>
               <div className="font-bold text-gray-800">Night Mode</div>
               <div className="text-xs text-gray-500 mt-1">Dark black background, easy on the eyes at night.</div>
             </button>
           </div>
-          <p className="text-[11px] text-gray-400 mt-4">Your choice is saved and applies to the whole system.</p>
+          <p className="text-xs text-gray-500 mt-4">Your choice is saved and applies to the whole system.</p>
         </>
       ))}
     </div>
@@ -349,7 +362,7 @@ const Settings = () => {
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-gray-500">Your QR Card</span>
-              <span className="font-semibold text-[#2d6f2d]">{me?.card?.card_number || '—'}</span>
+              <span className="font-semibold text-[#3f6115]">{me?.card?.card_number || '—'}</span>
             </div>
           </dl>
           <button
@@ -358,7 +371,7 @@ const Settings = () => {
           >
              Logout from the system
           </button>
-          <p className="text-xs text-gray-400 mt-3 text-center">
+          <p className="text-xs text-gray-500 mt-3 text-center">
             Logging out will end your session and return you to the sign-in page.
           </p>
         </>
@@ -372,6 +385,7 @@ const Settings = () => {
     library: LibraryTab,
     appearance: AppearanceTab,
     security: SecurityTab,
+    'shelf-locations': <AdminShelfLocations embedded />,
     session: SessionTab
   };
 
@@ -385,7 +399,7 @@ const Settings = () => {
   const content = (
     <div className="space-y-6">
       {/* ===== Profile hero ===== */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#2d6f2d] via-[#35804a] to-green-600 text-white p-6 sm:p-8 shadow-lg">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#3f6115] via-[#35804a] to-green-600 text-white p-6 sm:p-8 shadow-lg">
         <div className="absolute inset-0 opacity-20">
           <div className="absolute -top-14 -right-14 w-56 h-56 rounded-full bg-green-300/30"></div>
           <div className="absolute -bottom-10 left-1/4 w-48 h-48 rounded-full bg-emerald-400/20"></div>
@@ -423,13 +437,13 @@ const Settings = () => {
               onClick={() => setActive(item.key)}
               className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-left transition border ${
                 activeKey === item.key
-                  ? 'bg-[#2d6f2d] text-white border-[#2d6f2d] shadow-sm'
+                  ? 'bg-[#3f6115] text-white border-[#3f6115] shadow-sm'
                   : 'bg-white border-gray-200 text-gray-700 hover:border-green-300 hover:bg-green-50/50'
               }`}
             >
               <span className="min-w-0">
                 <span className="block text-sm font-semibold truncate">{item.label}</span>
-                <span className={`block text-[11px] truncate ${activeKey === item.key ? 'text-green-100' : 'text-gray-400'}`}>
+                <span className={`block text-xs truncate ${activeKey === item.key ? 'text-green-100' : 'text-gray-500'}`}>
                   {item.desc}
                 </span>
               </span>

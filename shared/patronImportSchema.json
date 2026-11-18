@@ -1,0 +1,28 @@
+{
+  "sheets": {
+    "Students": [
+      { "key": "first_name", "header": "First Name *", "width": 22, "required": true, "aliases": ["First Name"] },
+      { "key": "last_name", "header": "Last Name *", "width": 22, "required": true, "aliases": ["Last Name"] },
+      { "key": "email", "header": "Email *", "width": 32, "required": true, "aliases": ["Email Address"] },
+      { "key": "phone", "header": "Phone (Optional)", "width": 20, "aliases": ["Phone Number", "Telephone"] },
+      { "key": "password", "header": "Temporary Password * (Optional if Common Password is provided)", "width": 48, "required": true, "aliases": ["Temporary Password", "Password"] },
+      { "key": "pathway", "header": "Educational Pathway *", "width": 25, "required": true, "aliases": ["Educational Pathway", "Pathway"] },
+      { "key": "class_level", "header": "Class / Level", "width": 25, "aliases": ["Class", "Level", "Class Level"] },
+      { "key": "combination_program", "header": "Combination / Program", "width": 28, "aliases": ["Combination", "Program", "Academic Combination"] }
+    ],
+    "Teachers": [
+      { "key": "first_name", "header": "First Name *", "width": 22, "required": true, "aliases": ["First Name"] },
+      { "key": "last_name", "header": "Last Name *", "width": 22, "required": true, "aliases": ["Last Name"] },
+      { "key": "email", "header": "Email *", "width": 32, "required": true, "aliases": ["Email Address"] },
+      { "key": "phone", "header": "Phone (Optional)", "width": 20, "aliases": ["Phone Number", "Telephone"] },
+      { "key": "password", "header": "Temporary Password * (Optional if Common Password is provided)", "width": 48, "required": true, "aliases": ["Temporary Password", "Password"] }
+    ],
+    "Guests": [
+      { "key": "first_name", "header": "First Name *", "width": 22, "required": true, "aliases": ["First Name"] },
+      { "key": "last_name", "header": "Last Name *", "width": 22, "required": true, "aliases": ["Last Name"] },
+      { "key": "email", "header": "Email *", "width": 32, "required": true, "aliases": ["Email Address"] },
+      { "key": "phone", "header": "Phone (Optional)", "width": 20, "aliases": ["Phone Number", "Telephone"] },
+      { "key": "password", "header": "Temporary Password * (Optional if Common Password is provided)", "width": 48, "required": true, "aliases": ["Temporary Password", "Password"] }
+    ]
+  }
+}

@@ -1,0 +1,56 @@
+﻿
+> hope-haven-library-frontend@1.0.0 build
+> vite build
+
+node.exe : [33mThe CJS build of Vite's Node API is deprecated. See 
+https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.[39m
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([33mThe CJS bu...e details.[39m:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+[36mvite v5.4.21 [32mbuilding for production...[36m[39m
+transforming...
+[32mÔ£ô[39m 13 modules transformed.
+[31mx[39m Build failed in 3.08s
+[31merror during build:
+[31m[vite:esbuild] Transform failed with 2 errors:
+C:/Users/PatrickMugabo/Documents/hope haven school library management/frontend/src/pages/admin/Books.jsx:434:14: 
+ERROR: Unexpected closing "div" tag does not match opening fragment tag
+C:/Users/PatrickMugabo/Documents/hope haven school library management/frontend/src/pages/admin/Books.jsx:436:15: 
+ERROR: Expected ")" but found "className"[31m
+file: [36mC:/Users/PatrickMugabo/Documents/hope haven school library 
+management/frontend/src/pages/admin/Books.jsx:434:14[31m
+[33m
+[33mUnexpected closing "div" tag does not match opening fragment tag[33m
+432|            </div>
+433|  
+434|              </div>
+   |                ^
+435|  
+436|            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+
+[33mExpected ")" but found "className"[33m
+434|              </div>
+435|  
+436|            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+   |                 ^
+437|              <p className="text-sm text-gray-500">
+438|                Showing {displayedFirst} to {displayedLast} of {matchingRows.length} books
+[31m
+    at failureErrorWithLog (C:\Users\PatrickMugabo\Documents\hope haven school library 
+management\frontend\node_modules\esbuild\lib\main.js:1472:15)
+    at C:\Users\PatrickMugabo\Documents\hope haven school library 
+management\frontend\node_modules\esbuild\lib\main.js:755:50
+    at responseCallbacks.<computed> (C:\Users\PatrickMugabo\Documents\hope haven school library 
+management\frontend\node_modules\esbuild\lib\main.js:622:9)
+    at handleIncomingPacket (C:\Users\PatrickMugabo\Documents\hope haven school library 
+management\frontend\node_modules\esbuild\lib\main.js:677:12)
+    at Socket.readFromStdout (C:\Users\PatrickMugabo\Documents\hope haven school library 
+management\frontend\node_modules\esbuild\lib\main.js:600:7)
+    at Socket.emit (node:events:509:28)
+    at addChunk (node:internal/streams/readable:563:12)
+    at readableAddChunkPushByteMode (node:internal/streams/readable:514:3)
+    at Readable.push (node:internal/streams/readable:394:5)
+    at Pipe.onStreamRead (node:internal/stream_base_commons:189:23)[39m

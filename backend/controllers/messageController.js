@@ -81,15 +81,29 @@ async function send(req, res) {
 // List messages sent to me (inbox)
 async function inbox(req, res) {
   try {
+    const parsedPage = parseInt(req.query.page, 10);
+    const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const parsedLimit = parseInt(req.query.limit, 10);
+    const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 100) : 100;
+    const offset = (page - 1) * limit;
+    const [[count]] = await pool.query(
+      'SELECT COUNT(*) AS total FROM messages WHERE recipient_id = ? AND recipient_deleted = 0',
+      [req.user.id]
+    );
     const [rows] = await pool.query(
       `${MESSAGE_QUERY} WHERE m.recipient_id = ? AND m.recipient_deleted = 0
-       ORDER BY m.created_at DESC LIMIT 200`,
-      [req.user.id]
+       ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`,
+      [req.user.id, limit, offset]
     );
     const [[unreadRow]] = await pool.query(
       `SELECT COUNT(*) AS unread FROM messages WHERE recipient_id = ? AND is_read = 0 AND recipient_deleted = 0`, [req.user.id]
     );
-    res.json({ success: true, data: rows, unread: unreadRow?.unread || 0 });
+    res.json({
+      success: true,
+      data: rows,
+      unread: unreadRow?.unread || 0,
+      pagination: { total: count?.total || 0, page, limit }
+    });
   } catch (err) {
     console.error('Get inbox error:', err);
     res.status(500).json({ success: false, message: 'Server error' });
@@ -99,12 +113,21 @@ async function inbox(req, res) {
 // List messages I sent
 async function sent(req, res) {
   try {
-    const [rows] = await pool.query(
-      `${MESSAGE_QUERY} WHERE m.sender_id = ? AND m.sender_deleted = 0
-       ORDER BY m.created_at DESC LIMIT 200`,
+    const parsedPage = parseInt(req.query.page, 10);
+    const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const parsedLimit = parseInt(req.query.limit, 10);
+    const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 100) : 100;
+    const offset = (page - 1) * limit;
+    const [[count]] = await pool.query(
+      'SELECT COUNT(*) AS total FROM messages WHERE sender_id = ? AND sender_deleted = 0',
       [req.user.id]
     );
-    res.json({ success: true, data: rows });
+    const [rows] = await pool.query(
+      `${MESSAGE_QUERY} WHERE m.sender_id = ? AND m.sender_deleted = 0
+       ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`,
+      [req.user.id, limit, offset]
+    );
+    res.json({ success: true, data: rows, pagination: { total: count?.total || 0, page, limit } });
   } catch (err) {
     console.error('Get sent error:', err);
     res.status(500).json({ success: false, message: 'Server error' });

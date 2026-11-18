@@ -2,7 +2,7 @@
   "name": "hope-haven-library",
   "version": "1.0.0",
   "private": true,
-  "description": "Hope Haven Smart Library Management & E-Book System",
+  "description": "Hope Haven Library — Library Management System",
   "scripts": {
     "install:all": "cd backend && npm install && cd ../frontend && npm install",
     "dev": "concurrently \"npm run dev --prefix backend\" \"npm run dev --prefix frontend\"",

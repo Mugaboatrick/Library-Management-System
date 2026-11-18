@@ -1106,6 +1106,7 @@ CREATE TABLE `books` (
   `author` varchar(255) DEFAULT NULL,
   `category` varchar(100) DEFAULT NULL,
   `subject` varchar(150) DEFAULT NULL,
+  `language_id` int(11) DEFAULT NULL,
   `section` varchar(100) DEFAULT NULL,
   `grade_level` varchar(50) DEFAULT NULL,
   `publisher` varchar(150) DEFAULT NULL,
@@ -1116,7 +1117,25 @@ CREATE TABLE `books` (
   `description` text DEFAULT NULL,
   `cover_image` varchar(500) DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
-  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  KEY `idx_books_language_id` (`language_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Table structure for table `languages`
+--
+
+CREATE TABLE `languages` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `name` varchar(100) NOT NULL,
+  `code` varchar(20) DEFAULT NULL,
+  `description` varchar(255) DEFAULT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_language_name` (`name`),
+  UNIQUE KEY `uq_language_code` (`code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 --
@@ -1410,6 +1429,7 @@ CREATE TABLE `returns` (
   `return_date` datetime NOT NULL DEFAULT current_timestamp(),
   `days_overdue` int(11) DEFAULT 0,
   `fine_amount` decimal(10,2) DEFAULT 0.00,
+  `item_condition` varchar(20) DEFAULT NULL,
   `condition_note` varchar(255) DEFAULT NULL,
   `handled_by` int(11) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -1425,6 +1445,21 @@ INSERT INTO `returns` (`id`, `borrowing_id`, `user_id`, `book_id`, `copy_id`, `r
 (64, 87, 30, 136, 241, '2026-10-01 07:16:30', 0, 0.00, NULL, 1),
 (75, 101, 31, 136, 241, '2026-10-01 08:42:29', 0, 0.00, NULL, 1),
 (76, 100, 31, 136, 241, '2026-10-01 08:43:44', 0, 0.00, NULL, 1);
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `barcode_sequences`
+--
+-- Atomic allocator for the three-digit suffix of HHR physical-copy barcodes.
+-- One row per HHR + category code + author surname prefix.
+--
+
+CREATE TABLE `barcode_sequences` (
+  `prefix` varchar(32) NOT NULL,
+  `last_value` int(10) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY (`prefix`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- --------------------------------------------------------
 

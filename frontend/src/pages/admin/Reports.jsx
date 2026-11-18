@@ -1,445 +1,729 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/layout/AdminLayout';
+import ExportButtons from '../../components/admin/ExportButtons';
 import { reportService } from '../../services';
-import { useAuth } from '../../context/AuthContext';
-import { toast } from 'react-toastify';
+import { useLibraryUpdates } from '../../hooks/useLibraryUpdates';
+import { downloadExcel, buildPdf, printDocument, fmtDate, fmtDay } from '../../utils/exportUtils';
+import useSectionExport from '../../hooks/useSectionExport';
+import { notifications as toast } from '../../utils/notifications';
+import { BRAND } from '../../config/branding';
+import {
+  AlertTriangle, BookCopy, BookOpen, ChartNoAxesCombined, Clock3, Inbox, Package,
+  RotateCcw, UsersRound
+} from 'lucide-react';
+
+const DATE_PRESETS = [
+  { key: 'today', label: 'Today' },
+  { key: 'week', label: 'This Week' },
+  { key: 'month', label: 'This Month' },
+  { key: 'year', label: 'This Year' },
+  { key: 'all', label: 'All Time' },
+  { key: 'custom', label: 'Custom Range' }
+];
+
+const BUCKETS = [
+  { key: 'daily', label: 'Daily' },
+  { key: 'weekly', label: 'Weekly' },
+  { key: 'monthly', label: 'Monthly' },
+  { key: 'yearly', label: 'Yearly' }
+];
+
+const ACTIVITY_TYPES = [
+  { key: 'BORROWED', label: 'Latest Borrowing Records', icon: BookCopy, tone: 'blue' },
+  { key: 'RETURNED', label: 'Latest Returning Records', icon: RotateCcw, tone: 'emerald' },
+  { key: 'RETIRED', label: 'Latest Retirement Records', icon: Package, tone: 'amber' }
+];
+
+// The extra "status" filter means something different per record type: a loan
+// status, the condition the book came back in, or why a copy was retired.
+const ACTIVITY_STATUS = {
+  BORROWED: [
+    { value: 'BORROWED', label: 'Currently borrowed' },
+    { value: 'OVERDUE', label: 'Overdue' },
+    { value: 'RETURNED', label: 'Returned' }
+  ],
+  RETURNED: [
+    { value: 'GOOD', label: 'Returned in good condition' },
+    { value: 'DAMAGED', label: 'Returned damaged' },
+    { value: 'LOST', label: 'Reported lost' }
+  ],
+  RETIRED: [
+    { value: 'DAMAGED', label: 'Retired — damaged' },
+    { value: 'LOST', label: 'Retired — lost' },
+    { value: 'DECOMMISSIONED', label: 'Decommissioned' }
+  ]
+};
+
+const local = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+const rangeFor = (preset, customFrom, customTo) => {
+  const today = new Date();
+  if (preset === 'custom') {
+    return { from: customFrom || local(today), to: customTo || local(today) };
+  }
+  if (preset === 'today') return { from: local(today), to: local(today) };
+  if (preset === 'week') {
+    const d = new Date(today);
+    d.setDate(d.getDate() - 6);
+    return { from: local(d), to: local(today) };
+  }
+  if (preset === 'month') return { from: `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`, to: local(today) };
+  if (preset === 'year') return { from: `${today.getFullYear()}-01-01`, to: local(today) };
+  return { from: '1970-01-01', to: '2100-12-31' };
+};
+
+const bucketLabel = (b) => {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(b)) {
+    return new Date(`${b}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+  if (/^\d{4}-\d{2}$/.test(b)) {
+    return new Date(`${b}-01T00:00:00`).toLocaleDateString(undefined, { month: 'short', year: '2-digit' });
+  }
+  if (b.includes('W')) return b.slice(b.indexOf('W'));
+  return b;
+};
+
+const ACTION_BADGE = {
+  BORROWED: 'bg-blue-50 text-blue-700 ring-1 ring-blue-100',
+  RETURNED: 'bg-green-50 text-green-700 ring-1 ring-green-100',
+  RETIRED: 'bg-gray-100 text-gray-600 ring-1 ring-gray-200'
+};
+const STATUS_BADGE = {
+  BORROWED: 'bg-blue-50 text-blue-700 ring-1 ring-blue-100',
+  OVERDUE: 'bg-red-50 text-red-700 ring-1 ring-red-100',
+  RETURNED: 'bg-green-50 text-green-700 ring-1 ring-green-100',
+  REQUESTED: 'bg-amber-50 text-amber-700 ring-1 ring-amber-100',
+  REJECTED: 'bg-gray-100 text-gray-500 ring-1 ring-gray-200',
+  RETIRED: 'bg-gray-100 text-gray-600 ring-1 ring-gray-200'
+};
+
+const KpiCard = ({ icon: Icon, iconTone, label, value, sub }) => (
+  <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-3.5 flex items-center gap-3">
+    <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${iconTone}`}><Icon className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" /></div>
+    <div className="min-w-0">
+      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide truncate">{label}</p>
+      <p className="text-2xl font-bold text-gray-900 leading-tight">{value}</p>
+      {sub && <p className="text-xs text-gray-500 truncate">{sub}</p>}
+    </div>
+  </div>
+);
+
+const BarRow = ({ rank, label, sub, value, max, tone = 'bg-amber-400', onClick }) => (
+  <div className={onClick ? 'rounded-md focus-within:ring-2 focus-within:ring-amber-400' : ''}>
+    <div className="flex items-center justify-between text-sm mb-1">
+      <span className="flex items-center gap-2 min-w-0">
+        {rank != null && (
+          <span className={`w-5 h-5 rounded-md flex items-center justify-center text-2xs font-bold shrink-0 ${rank === 1 ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}`}>{rank}</span>
+        )}
+        {onClick ? (
+          <button
+            type="button"
+            onClick={onClick}
+            className="font-medium text-left text-gray-800 truncate hover:text-amber-800 hover:underline focus:outline-none"
+            title={`View details for ${label}`}
+          >
+            {label}
+          </button>
+        ) : (
+          <span className="font-medium text-gray-800 truncate" title={label}>{label}</span>
+        )}
+        {sub && <span className="text-xs text-gray-500 truncate">{sub}</span>}
+      </span>
+      <span className="font-bold text-gray-800 shrink-0 ml-2">{value}</span>
+    </div>
+    <div className="h-2.5 bg-gray-100 rounded-full overflow-hidden">
+      <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.max(value > 0 ? 3 : 0, (value / Math.max(max, 1)) * 100)}%` }}></div>
+    </div>
+  </div>
+);
 
 const AdminReports = () => {
-  const { user } = useAuth();
-  const [dashboard, setDashboard] = useState(null);
-  const [mostBorrowed, setMostBorrowed] = useState([]);
-  const [trends, setTrends] = useState([]);
-  const [audits, setAudits] = useState([]);
-  const [tab, setTab] = useState('overview');
-  const [search, setSearch] = useState('');
+  const navigate = useNavigate();
+  const [preset, setPreset] = useState('month');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [bucket, setBucket] = useState('daily');
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [selectedActivity, setSelectedActivity] = useState('BORROWED');
+  const [activitySearch, setActivitySearch] = useState('');
+  const [activityStatus, setActivityStatus] = useState('');
+  const [exporting, setExporting] = useState(null);
 
-  useEffect(() => {
-    loadAll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const loadAll = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [dash, borrowRes, trendRes, auditRes] = await Promise.all([
-        reportService.dashboard(),
-        reportService.mostBorrowed({ limit: 8 }),
-        reportService.monthlyTrends(),
-        reportService.auditLogs()
-      ]);
-      setDashboard(dash.data.data);
-      setMostBorrowed(borrowRes.data.data);
-      setTrends(trendRes.data.data);
-      setAudits(auditRes.data.data);
+      const { from, to } = rangeFor(preset, customFrom, customTo);
+      const res = await reportService.analytics({ from, to, bucket });
+      setData(res.data.data);
     } catch (err) {
       toast.error('Failed to load reports');
     } finally {
       setLoading(false);
     }
-  };
+  }, [preset, customFrom, customTo, bucket]);
 
-  const maxBorrow = mostBorrowed.length ? Math.max(...mostBorrowed.map(b => b.borrow_count), 1) : 1;
-  const maxTrend = trends.length ? Math.max(...trends.map(t => t.borrow_count), 1) : 1;
-  const totalBorrows = mostBorrowed.reduce((sum, b) => sum + b.borrow_count, 0);
+  useEffect(() => { load(); }, [load]);
 
-  const filteredBooks = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return mostBorrowed;
-    return mostBorrowed.filter((b) => `${b.title || ''} ${b.author || ''} ${b.category || ''}`.toLowerCase().includes(q));
-  }, [mostBorrowed, search]);
+  // Figures refresh themselves when circulation changes anywhere.
+  useLibraryUpdates(load);
 
-  const filteredAudits = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return audits;
-    return audits.filter((a) => `${a.email || ''} ${a.customer_id || ''} ${a.action || ''} ${a.details || ''}`.toLowerCase().includes(q));
-  }, [audits, search]);
+  const kpis = data?.kpis;
+  const series = data?.series || [];
+  const maxSeries = Math.max(1, ...series.flatMap((s) => [s.borrowed, s.returned, s.overdue]));
+  const maxBorrowed = Math.max(1, ...(data?.most_borrowed || []).map((b) => Number(b.borrow_count)));
+  const maxLevel = Math.max(1, ...(data?.by_level || []).map((l) => Number(l.borrow_count)));
+  const presetLabel = DATE_PRESETS.find((p) => p.key === preset)?.label || '';
+  const selectedActivityLabel = ACTIVITY_TYPES.find((item) => item.key === selectedActivity)?.label || 'Library Activity';
 
-  const actionBadge = (action) => {
-    const styles = {
-      BORROW: 'bg-blue-50 text-blue-700 border-blue-200',
-      RETURN: 'bg-green-50 text-green-700 border-green-200',
-      FINE: 'bg-red-50 text-red-700 border-red-200',
-      BLOCK: 'bg-red-50 text-red-700 border-red-200',
-      USER: 'bg-purple-50 text-purple-700 border-purple-200',
-      CARD: 'bg-amber-50 text-amber-700 border-amber-200',
-      LOGIN: 'bg-indigo-50 text-indigo-700 border-indigo-200'
-    };
-    const cls = Object.keys(styles).find(k => action.includes(k));
-    return `inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${styles[cls] || 'bg-gray-50 text-gray-600 border-gray-200'}`;
-  };
+  // The filters the on-screen table and the export both work from.
+  const activityRange = rangeFor(preset, customFrom, customTo);
 
-  const generatedAt = new Date().toLocaleString(undefined, {
-    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
-    hour: '2-digit', minute: '2-digit'
+  const sectionExport = useSectionExport({
+    type: selectedActivity,
+    from: activityRange.from,
+    to: activityRange.to,
+    status: activityStatus,
+    search: activitySearch,
+    label: selectedActivityLabel
   });
-  const reportDate = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-  const preparedBy = user ? `${user.first_name || ''} ${user.last_name || ''}`.trim() : 'Librarian';
 
-  const handlePrint = () => {
-    window.print();
+  // Same status vocabulary as the export query: loan status, return condition
+  // or retirement reason depending on the selected record type.
+  const activityStatusValue = (record) => {
+    if (selectedActivity === 'BORROWED') return record.status;
+    if (selectedActivity === 'RETURNED') return record.return_condition || '';
+    return String(record.details || '').split(' ')[0].toUpperCase();
   };
 
-  const sectionTitle = (label) => (
-    <h3 className="report-section-title">{label}</h3>
-  );
+  const activityRecords = (data?.recent_activity || [])
+    .filter((record) => record.action === selectedActivity)
+    .filter((record) => {
+      if (activityStatus && activityStatusValue(record) !== activityStatus) return false;
+      const q = activitySearch.trim().toLowerCase();
+      if (!q) return true;
+      return `${record.title} ${record.student} ${record.customer_id} ${record.copy_code} ${record.details || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
 
-  const tabs = [
-    { key: 'overview', label: ' Overview' },
-    { key: 'popular', label: ' Popular Books' },
-    { key: 'activity', label: ' Audit Log' }
-  ];
+  // ---- Export & print ------------------------------------------------------
+  // Built from `data` — the payload for the CURRENT date filter — so an export
+  // always matches the figures on screen.
+
+  const range = data?.range || {};
+  const exportMeta = () => ([
+    { label: 'Date range', value: `${range.from || '—'} to ${range.to || '—'}` },
+    { label: 'Period', value: presetLabel },
+    { label: 'Grouping', value: bucket },
+    { label: 'Generated', value: new Date().toLocaleString() }
+  ]);
+
+  const exportSummary = () => ([
+    { label: 'Total titles', value: kpis?.total_titles ?? 0 },
+    { label: 'Total copies', value: kpis?.total_copies ?? 0 },
+    { label: 'E-books', value: kpis?.total_ebooks ?? 0 },
+    { label: 'Borrowed', value: kpis?.borrowed ?? 0 },
+    { label: 'Returned', value: kpis?.returned ?? 0 },
+    { label: 'Overdue', value: kpis?.overdue ?? 0 }
+  ]);
+
+  // Sheets mirror the dashboard cards one-for-one.
+  const buildSheets = () => {
+    const sheets = [];
+
+    sheets.push({
+      name: 'Summary',
+      rows: exportSummary().map((s) => ({ Metric: s.label, Value: s.value }))
+    });
+
+    if (series.length) {
+      sheets.push({
+        name: 'Circulation',
+        rows: series.map((s) => ({
+          Period: s.bucket,
+          Borrowed: s.borrowed,
+          Returned: s.returned,
+          'Late returns': s.overdue
+        }))
+      });
+    }
+
+    if ((data?.most_borrowed || []).length) {
+      sheets.push({
+        name: 'Most Borrowed',
+        rows: data.most_borrowed.map((b) => ({
+          Title: b.title, Author: b.author || '', Category: b.category || '', Borrows: Number(b.borrow_count)
+        }))
+      });
+    }
+
+    if ((data?.by_level || []).length) {
+      sheets.push({
+        name: 'By Level',
+        rows: data.by_level.map((l) => ({
+          Level: l.label || `${l.category} · ${l.level}`,
+          Borrows: Number(l.borrow_count)
+        }))
+      });
+    }
+
+    if ((data?.most_active_students || []).length) {
+      sheets.push({
+        name: 'Active Students',
+        rows: data.most_active_students.map((s) => ({
+          'First Name': s.first_name,
+          'Last Name': s.last_name,
+          'Customer ID': s.customer_id,
+          Borrows: Number(s.borrow_count)
+        }))
+      });
+    }
+
+    if ((data?.recent_activity || []).length) {
+      sheets.push({
+        name: 'Recent Activity',
+        rows: data.recent_activity.map((a) => ({
+          Date: fmtDate(a.ts),
+          Action: a.action,
+          Book: a.title,
+          Borrower: a.student || '',
+          'Customer ID': a.customer_id || '',
+          'Copy Barcode': a.copy_code || '',
+          Details: a.details || '',
+          Status: a.status || ''
+        }))
+      });
+    }
+
+    if ((data?.damaged_books || []).length) {
+      sheets.push({
+        name: 'Damaged Books',
+        rows: data.damaged_books.map((d) => ({
+          Book: d.title,
+          'Copy Barcode': d.copy_code || '',
+          'Responsible person': d.responsible || 'Not recorded',
+          'Customer ID': d.customer_id || '',
+          'Date damaged': fmtDate(d.damaged_at),
+          Details: d.details || ''
+        }))
+      });
+    }
+
+    return sheets;
+  };
+
+  const runExport = (kind, fn) => {
+    if (!data) {
+      toast.error('Reports are still loading. Try again in a moment.');
+      return;
+    }
+    setExporting(kind);
+    try {
+      fn();
+      toast.success(kind === 'print' ? 'Print view opened in a new tab.' : 'Report downloaded.');
+    } catch (err) {
+      if (err?.message === 'POPUP_BLOCKED') {
+        toast.error('Allow pop-ups for this site to use Print, or use the PDF download instead.');
+      } else {
+        toast.error(`Export failed: ${err?.message || 'unknown error'}`);
+      }
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const exportExcel = () => runExport('excel', () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadExcel(buildSheets(), `hope-haven-reports-${range.from || stamp}-to-${range.to || stamp}.xlsx`);
+  });
+
+  const exportPdf = () => runExport('pdf', () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const doc = buildPdf({
+      title: 'Library Reports',
+      subtitle: `Period: ${presetLabel} (${range.from || '—'} to ${range.to || '—'}) · grouped by ${bucket}`,
+      summary: exportSummary(),
+      meta: exportMeta(),
+      columns: [
+        { key: 'ts', header: 'Date', width: 1.4, value: (a) => fmtDate(a.ts) },
+        { key: 'action', header: 'Action', width: 0.8, value: (a) => a.action },
+        { key: 'title', header: 'Book', width: 2.2, value: (a) => a.title },
+        { key: 'student', header: 'Borrower', width: 1.4, value: (a) => a.student || '' },
+        { key: 'copy_code', header: 'Copy', width: 1.1, mono: true, value: (a) => a.copy_code || '' },
+        { key: 'details', header: 'Details', width: 1.6, value: (a) => a.details || '' }
+      ],
+      rows: data?.recent_activity || [],
+      note: `${BRAND.name} — ${BRAND.description} — Library Reports`,
+      landscape: true
+    });
+    doc.save(`hope-haven-reports-${stamp}.pdf`);
+  });
+
+  const printReport = () => runExport('print', () => {
+    printDocument({
+      title: 'Library Reports',
+      meta: exportMeta(),
+      summary: exportSummary(),
+      columns: [
+        { key: 'ts', header: 'Date', width: 1.3, value: (a) => fmtDate(a.ts) },
+        { key: 'action', header: 'Action', width: 0.8, value: (a) => a.action },
+        { key: 'title', header: 'Book', width: 2.2, value: (a) => a.title },
+        { key: 'student', header: 'Borrower', width: 1.3, value: (a) => a.student || '' },
+        { key: 'copy_code', header: 'Copy', width: 1.1, mono: true, value: (a) => a.copy_code || '' },
+        { key: 'details', header: 'Details', width: 1.6, value: (a) => a.details || '' }
+      ],
+      rows: data?.recent_activity || [],
+      note: `${BRAND.name} — ${BRAND.description} — Library Reports`,
+      landscape: true
+    });
+  });
 
   return (
     <AdminLayout>
-      <style>{`
-        @media print {
-          @page { size: A4 portrait; margin: 16mm 14mm; }
-          html, body { background: #ffffff !important; }
-          body * { visibility: hidden; }
-          #print-report, #print-report * { visibility: visible; }
-          #print-report {
-            position: absolute;
-            left: 0;
-            top: 0;
-            width: 100%;
-            margin: 0;
-            padding: 0;
-            border: none;
-            box-shadow: none;
-            border-radius: 0;
-            background: #ffffff;
-          }
-          #print-report .report-header {
-            background: #ffffff !important;
-            border-bottom: 3px solid #355c2d;
-            padding: 0 0 14px;
-            margin-bottom: 18px;
-          }
-          #print-report .report-logo {
-            box-shadow: none;
-          }
-          #print-report .report-section-title {
-            font-size: 13px;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            color: #355c2d;
-            border-left: 4px solid #355c2d;
-            padding-left: 8px;
-            margin: 22px 0 10px;
-          }
-          #print-report .report-metrics {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 10px;
-            margin-top: 14px;
-          }
-          #print-report .report-metric-card {
-            border: 1px solid #e0e4e8;
-            border-radius: 8px;
-            padding: 8px 10px;
-            background: #ffffff !important;
-          }
-          #print-report .report-metric-value { font-size: 16px; }
-          #print-report .report-metric-label { font-size: 10px; text-transform: uppercase; color: #6b7280; }
-          #print-report .report-bar { background: #9CCB3C !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          #print-report table { border-collapse: collapse; width: 100%; }
-          #print-report table th {
-            background: #355c2d !important;
-            color: #ffffff !important;
-            -webkit-print-color-adjust: exact; print-color-adjust: exact;
-            border: 1px solid #2d4d25;
-            padding: 6px 8px;
-            text-align: left;
-            font-size: 11px;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-          }
-          #print-report table td {
-            border: 1px solid #dfe3e8;
-            padding: 5px 8px;
-            font-size: 11px;
-          }
-          #print-report table tr { page-break-inside: avoid; }
-          #print-report .report-footer {
-            display: block !important;
-            margin-top: 20px;
-            padding-top: 8px;
-            border-top: 1px solid #dfe3e8;
-            font-size: 10px;
-            color: #6b7280;
-            text-align: center;
-          }
-          .no-print { display: none !important; }
-        }
-      `}</style>
-
-      <div className="no-print mb-6 flex justify-between items-center flex-wrap gap-3">
+      {/* Header + global date filter */}
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <div>
-          <h1 className="text-3xl sm:text-4xl font-bold text-[#2d6f2d]">Reports & Analytics</h1>
-          <p className="text-gray-500 text-base mt-1">Library performance metrics</p>
+          <h1 className="text-3xl sm:text-4xl font-bold text-[#3f6115]">Reports</h1>
+          <p className="text-gray-500 text-base mt-1">Library performance and activity overview</p>
         </div>
-        <button
-          onClick={handlePrint}
-          className="ml-2 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-green-600 text-white text-sm font-semibold shadow hover:bg-green-700 transition"
-        >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-          </svg>
-          Print Report
-        </button>
-      </div>
-
-      <div className="no-print mb-6">
-        {/* Stats cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-          <div className="bg-white rounded-xl border border-gray-200 p-4 flex items-center gap-3 shadow-sm">
-            <div>
-              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Students</p>
-              <p className="text-2xl font-bold text-blue-600">{dashboard?.users?.students || 0}</p>
-            </div>
+        <div className="flex flex-wrap items-end gap-2">
+          {/* Export & print — exports the figures for the selected date filter */}
+          <div className="print:hidden">
+            <span className="block text-xs font-semibold text-gray-500 mb-1">Export</span>
+            <ExportButtons
+              onExcel={exportExcel}
+              onPdf={exportPdf}
+              onPrint={printReport}
+              busy={exporting}
+              disabled={!data}
+            />
           </div>
-          <div className="bg-white rounded-xl border border-gray-200 p-4 flex items-center gap-3 shadow-sm">
-            <div>
-              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Teachers & Guests</p>
-              <p className="text-2xl font-bold text-purple-600">{(dashboard?.users?.teachers || 0) + (dashboard?.users?.guests || 0)}</p>
-            </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-500 mb-1">Date Filter</label>
+            <select
+              value={preset}
+              onChange={(e) => setPreset(e.target.value)}
+              className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none"
+            >
+              {DATE_PRESETS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+            </select>
           </div>
-          <div className="bg-white rounded-xl border border-gray-200 p-4 flex items-center gap-3 shadow-sm">
-            <div>
-              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Available Copies</p>
-              <p className="text-2xl font-bold text-emerald-600">{dashboard?.books?.available || 0}</p>
-            </div>
-          </div>
-          <div className="bg-white rounded-xl border border-gray-200 p-4 flex items-center gap-3 shadow-sm">
-            <div>
-              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Unpaid Fines</p>
-              <p className="text-2xl font-bold text-red-600">{dashboard?.fines?.unpaid || 0} RWF</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Control bar: tabs + search */}
-        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
-          <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b bg-gradient-to-r from-green-50 to-emerald-50">
-            <div className="flex flex-wrap gap-2">
-              {tabs.map((t) => (
-                <button
-                  key={t.key}
-                  onClick={() => { setTab(t.key); setSearch(''); }}
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium ${tab === t.key ? 'bg-green-600 text-white shadow-sm' : 'text-gray-600 hover:bg-white bg-white/60'}`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            {tab !== 'overview' && (
-              <div className="relative flex-1 min-w-[200px] max-w-sm ml-auto">
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={tab === 'popular' ? 'Research a popular book (title, author)…' : 'Research audit log (user, action, details)…'}
-                  className="w-full pl-8 pr-3 py-1.5 text-sm border border-gray-200 rounded-lg bg-white focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none"
-                />
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {loading ? (
-        <div className="no-print text-center py-12 text-gray-500">Loading reports...</div>
-      ) : (
-        <div id="print-report" className="bg-white rounded-xl border border-gray-200 overflow-hidden p-6 shadow-sm">
-          {/* ===== Professional report header ===== */}
-          <div className="report-header mb-6 pb-6 border-b-4 border-[#355c2d]">
-            <div className="flex items-start justify-between gap-4 print:block">
-              <div className="flex items-center gap-4">
-                <div className="report-logo w-14 h-14 rounded-xl bg-[#2d6f2d] text-white flex items-center justify-center text-2xl font-black shadow">HH</div>
-                <div>
-                  <h2 className="text-2xl font-extrabold text-gray-900 tracking-tight">Hope Haven School Library</h2>
-                  <p className="text-sm text-[#5f9b3f] font-semibold uppercase tracking-widest mt-0.5">Library Activity Report</p>
-                </div>
-              </div>
-              <div className="text-right text-sm text-gray-600 leading-relaxed">
-                <div>
-                  <span className="text-gray-400 uppercase text-xs tracking-wider">Report date</span>
-                  <div className="font-semibold text-gray-800">{reportDate}</div>
-                </div>
-                <div className="mt-1">
-                  <span className="text-gray-400 uppercase text-xs tracking-wider">Prepared by</span>
-                  <div className="font-semibold text-gray-800">{preparedBy}</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Summary metrics strip */}
-            <div className="report-metrics grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
-              <div className="report-metric-card border border-gray-200 rounded-lg p-3 bg-gray-50">
-                <div className="report-metric-value text-2xl font-bold text-gray-800">
-                  {dashboard?.users?.students || 0}
-                </div>
-                <div className="report-metric-label text-xs text-gray-500 mt-0.5">Students</div>
-              </div>
-              <div className="report-metric-card border border-gray-200 rounded-lg p-3 bg-gray-50">
-                <div className="report-metric-value text-2xl font-bold text-gray-800">
-                  {(dashboard?.users?.teachers || 0) + (dashboard?.users?.guests || 0)}
-                </div>
-                <div className="report-metric-label text-xs text-gray-500 mt-0.5">Teachers &amp; Guests</div>
-              </div>
-              <div className="report-metric-card border border-gray-200 rounded-lg p-3 bg-gray-50">
-                <div className="report-metric-value text-2xl font-bold text-gray-800">
-                  {dashboard?.books?.available || 0}
-                </div>
-                <div className="report-metric-label text-xs text-gray-500 mt-0.5">Available Copies</div>
-              </div>
-              <div className="report-metric-card border border-gray-200 rounded-lg p-3 bg-gray-50">
-                <div className="report-metric-value text-2xl font-bold text-gray-800">
-                  {dashboard?.fines?.unpaid || 0} RWF
-                </div>
-                <div className="report-metric-label text-xs text-gray-500 mt-0.5">Unpaid Fines</div>
-              </div>
-            </div>
-          </div>
-
-          {tab === 'overview' && (
+          {preset === 'custom' && (
             <>
-              {/* User composition */}
-              <div className="mb-6">
-                {sectionTitle('1. User Composition')}
-                <div className="grid grid-cols-3 gap-6">
-                  {[
-                    { label: 'Students', value: dashboard?.users?.students || 0, color: 'bg-blue-500' },
-                    { label: 'Teachers', value: dashboard?.users?.teachers || 0, color: 'bg-purple-500' },
-                    { label: 'Guests', value: dashboard?.users?.guests || 0, color: 'bg-teal-500' },
-                  ].map((item) => (
-                    <div key={item.label} className="flex flex-col items-center">
-                      <span className="text-lg font-bold mb-1">{item.value}</span>
-                      <div className={`w-16 ${item.color} rounded-t-lg h-24 min-h-[8px]`} style={{ height: `${Math.max(item.value / Math.max((dashboard?.users?.students || 1)), 0) * 96}px` }}></div>
-                      <span className="text-xs text-gray-500 mt-2">{item.label}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Book status */}
-              <div className="mb-6">
-                {sectionTitle('2. Book Copy Status')}
-                <div className="flex h-6 rounded-full overflow-hidden mb-4">
-                  <div className="bg-green-500" style={{ width: `${(dashboard?.books?.available || 0) / Math.max((dashboard?.books?.available || 0) + (dashboard?.books?.borrowed || 0) + (dashboard?.books?.retired || 0), 1) * 100}%` }}></div>
-                  <div className="bg-amber-500" style={{ width: `${(dashboard?.books?.borrowed || 0) / Math.max((dashboard?.books?.available || 0) + (dashboard?.books?.borrowed || 0) + (dashboard?.books?.retired || 0), 1) * 100}%` }}></div>
-                  <div className="bg-red-500" style={{ width: `${(dashboard?.books?.retired || 0) / Math.max((dashboard?.books?.available || 0) + (dashboard?.books?.borrowed || 0) + (dashboard?.books?.retired || 0), 1) * 100}%` }}></div>
-                </div>
-                <div className="grid grid-cols-3 text-center text-sm">
-                  <div><span className="inline-block w-3 h-3 rounded bg-green-500 mr-1"></span>Available: {dashboard?.books?.available || 0}</div>
-                  <div><span className="inline-block w-3 h-3 rounded bg-amber-500 mr-1"></span>Borrowed: {dashboard?.books?.borrowed || 0}</div>
-                  <div><span className="inline-block w-3 h-3 rounded bg-red-500 mr-1"></span>Retired: {dashboard?.books?.retired || 0}</div>
-                </div>
-              </div>
-
-              {/* Fines summary */}
               <div>
-                {sectionTitle('3. Fines Summary')}
-                <div className="grid grid-cols-3 gap-4 text-center">
-                  <div className="p-4 bg-gray-50 rounded-lg border border-gray-200">
-                    <div className="text-2xl font-bold text-gray-800">{dashboard?.fines?.total || 0} RWF</div>
-                    <div className="text-xs text-gray-500 mt-1">Total Fines</div>
-                  </div>
-                  <div className="p-4 bg-green-50 rounded-lg border border-green-200">
-                    <div className="text-2xl font-bold text-green-700">{dashboard?.fines?.settled || 0} RWF</div>
-                    <div className="text-xs text-gray-500 mt-1">Settled</div>
-                  </div>
-                  <div className="p-4 bg-red-50 rounded-lg border border-red-200">
-                    <div className="text-2xl font-bold text-red-700">{dashboard?.fines?.unpaid || 0} RWF</div>
-                    <div className="text-xs text-gray-500 mt-1">Unpaid</div>
-                  </div>
-                </div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1">From</label>
+                <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1">To</label>
+                <input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none" />
               </div>
             </>
           )}
+        </div>
+      </div>
 
-          {tab === 'popular' && (
-            <>
-              <div className="mb-6">
-                {sectionTitle('Most Borrowed Books')}
-                {filteredBooks.length === 0 ? (
-                  <p className="text-gray-400 text-center py-8">{search ? 'No popular books match your search' : 'No borrowing data yet'}</p>
-                ) : (
-                  filteredBooks.map((b, i) => {
-                    const pct = Math.round((b.borrow_count / totalBorrows) * 100);
-                    return (
-                      <div key={b.id} className="mb-3">
-                        <div className="flex justify-between items-center text-sm mb-1">
-                          <span className="flex items-center gap-2 font-semibold text-gray-800">
-                            <span className={`w-6 h-6 rounded-md flex items-center justify-center text-xs font-bold flex-none ${i === 0 ? 'bg-amber-100 text-amber-700 border border-amber-200' : 'bg-gray-100 text-gray-600 border border-gray-200'}`}>#{i + 1}</span>
-                            {b.title}
-                            <span className="text-gray-400 text-xs font-normal">({b.author})</span>
-                          </span>
-                          <span className="flex items-center gap-2 flex-none">
-                            <span className="font-bold text-gray-800">{b.borrow_count} borrows</span>
-                            <span className="text-[11px] font-semibold text-green-700 bg-green-50 border border-green-200 rounded-full px-2 py-0.5">{pct}%</span>
-                          </span>
-                        </div>
-                        <div className="h-4 bg-gray-100 rounded-full overflow-hidden ml-8">
-                          <div className={`report-bar h-full rounded-full ${i === 0 ? 'bg-amber-400' : 'bg-blue-500'}`} style={{ width: `${(b.borrow_count / maxBorrow) * 100}%` }}></div>
-                        </div>
+      {/* KPI cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
+        <KpiCard
+          icon={BookOpen} iconTone="bg-amber-100"
+          label="Total Books"
+          value={kpis ? kpis.total_titles + kpis.total_ebooks : '…'}
+          sub={kpis ? `${kpis.total_copies} hard copies · ${kpis.total_ebooks} e-books` : ''}
+        />
+        <KpiCard
+          icon={BookCopy} iconTone="bg-blue-100"
+          label="Borrowed"
+          value={kpis ? kpis.borrowed : '…'}
+          sub={preset === 'all' ? 'all time' : `in ${presetLabel.toLowerCase()}`}
+        />
+        <KpiCard
+          icon={Inbox} iconTone="bg-emerald-100"
+          label="Returned"
+          value={kpis ? kpis.returned : '…'}
+          sub={preset === 'all' ? 'all time' : `in ${presetLabel.toLowerCase()}`}
+        />
+        <KpiCard
+          icon={Clock3} iconTone="bg-red-100"
+          label="Overdue"
+          value={kpis ? kpis.overdue : '…'}
+          sub="out right now"
+        />
+        <KpiCard
+          icon={AlertTriangle} iconTone="bg-rose-100"
+          label="Damaged Books"
+          value={data ? data.damaged_books?.length ?? 0 : '…'}
+          sub="damaged in this period"
+        />
+      </div>
+
+      {loading && !data ? (
+        <div className="text-center py-12 text-gray-500">Loading reports...</div>
+      ) : (
+        <>
+          {/* Main chart — Book Circulation Overview (full width, right under the KPIs) */}
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden mb-6">
+            <div className="px-5 py-4 border-b border-gray-100 flex flex-wrap items-center gap-3">
+              <div className="flex-1 min-w-0">
+                <h2 className="flex items-center gap-2 font-bold text-gray-800"><ChartNoAxesCombined className="h-5 w-5" aria-hidden="true" />Book Circulation Overview</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Borrowed, returned and late returns over the selected period</p>
+              </div>
+              <div className="flex gap-1 bg-gray-100 rounded-lg p-1">
+                {BUCKETS.map((b) => (
+                  <button
+                    key={b.key}
+                    onClick={() => setBucket(b.key)}
+                    className={`px-3 py-1 rounded-md text-xs font-semibold transition ${
+                      bucket === b.key ? 'bg-white text-gray-800 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                    }`}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="px-5 py-4">
+              <div className="flex items-center gap-4 mb-3 text-xs text-gray-500">
+                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span>Borrowed</span>
+                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-sky-500"></span>Returned</span>
+                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-red-400"></span>Late returns</span>
+              </div>
+              {series.length === 0 ? (
+                <p className="text-center py-14 text-gray-500 text-sm">No circulation activity in this period.</p>
+              ) : (
+                <div className="flex items-end gap-[3px] h-56 overflow-x-auto">
+                  {series.map((s) => (
+                    <div key={s.bucket} className="flex flex-col items-center justify-end flex-1 min-w-[34px] h-56">
+                      <div className="flex items-end gap-[2px] h-full">
+                        <div
+                          title={`${bucketLabel(s.bucket)} — Borrowed: ${s.borrowed}`}
+                          className="w-2.5 bg-emerald-500 rounded-t transition-all"
+                          style={{ height: `${(s.borrowed / maxSeries) * 100}%`, minHeight: s.borrowed > 0 ? '3px' : 0 }}
+                        ></div>
+                        <div
+                          title={`${bucketLabel(s.bucket)} — Returned: ${s.returned}`}
+                          className="w-2.5 bg-sky-500 rounded-t transition-all"
+                          style={{ height: `${(s.returned / maxSeries) * 100}%`, minHeight: s.returned > 0 ? '3px' : 0 }}
+                        ></div>
+                        <div
+                          title={`${bucketLabel(s.bucket)} — Late returns: ${s.overdue}`}
+                          className="w-2.5 bg-red-400 rounded-t transition-all"
+                          style={{ height: `${(s.overdue / maxSeries) * 100}%`, minHeight: s.overdue > 0 ? '3px' : 0 }}
+                        ></div>
                       </div>
-                    );
-                  })
+                      <span className="text-2xs text-gray-500 mt-1 whitespace-nowrap">{bucketLabel(s.bucket)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Detailed analytics */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6 items-start">
+            {/* Most borrowed books */}
+            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+              <div className="px-5 py-4 border-b border-gray-100">
+                <h2 className="flex items-center gap-2 font-bold text-gray-800"><BookOpen className="h-5 w-5" aria-hidden="true" />Most Borrowed Books</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Highest borrowing frequency in the period</p>
+              </div>
+              <div className="p-5 space-y-4">
+                {(data?.most_borrowed || []).length === 0 ? (
+                  <p className="text-center py-8 text-gray-500 text-sm">No borrows in this period.</p>
+                ) : (
+                  data.most_borrowed.map((b, i) => (
+                    <BarRow
+                      key={b.id}
+                      rank={i + 1}
+                      label={b.title}
+                      sub={[
+                        b.author ? `Author: ${b.author}` : null,
+                        `Category: ${b.category || 'Uncategorized'}`
+                      ].filter(Boolean).join(' · ')}
+                      value={Number(b.borrow_count)}
+                      max={maxBorrowed}
+                      onClick={() => navigate('/admin/books', { state: { openBookId: b.id } })}
+                    />
+                  ))
                 )}
               </div>
+            </div>
 
-              <div>
-                {sectionTitle('Monthly Borrowing Trend (Last 12 months)')}
-                <div className="flex items-end gap-2 h-48">
-                  {trends.map((t) => (
-                    <div key={t.month} className="flex flex-col items-center flex-1">
-                      <span className="text-xs font-semibold mb-1">{t.borrow_count}</span>
-                      <div className="report-bar w-full bg-primary-500 rounded-t" style={{ height: `${(t.borrow_count / maxTrend) * 100}%` }}></div>
-                      <span className="text-[10px] text-gray-500 mt-1">{t.month}</span>
-                    </div>
-                  ))}
-                  {trends.length === 0 && <p className="text-gray-400 text-center w-full py-8">No trend data yet</p>}
+            {/* Borrowing by level + most active students */}
+            <div className="space-y-6">
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                <div className="px-5 py-4 border-b border-gray-100">
+                  <h2 className="flex items-center gap-2 font-bold text-gray-800"><UsersRound className="h-5 w-5" aria-hidden="true" />Borrowing by Level</h2>
+                  <p className="text-xs text-gray-500 mt-0.5">Activity by student class level</p>
+                </div>
+                <div className="p-5 space-y-4">
+                  {(data?.by_level || []).length === 0 ? (
+                    <p className="text-center py-8 text-gray-500 text-sm">No level data in this period.</p>
+                  ) : (
+                    data.by_level.map((l) => (
+                      <BarRow
+                        key={`${l.category}-${l.level}`}
+                        label={l.label || `${l.category} · ${l.level}`}
+                        value={Number(l.borrow_count)}
+                        max={maxLevel}
+                        tone="bg-indigo-400"
+                      />
+                    ))
+                  )}
                 </div>
               </div>
-            </>
-          )}
 
-          {tab === 'activity' && (
-            <>
-              {sectionTitle('Audit Log')}
-              <div className="table-wrap">
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                <div className="px-5 py-4 border-b border-gray-100">
+                  <h2 className="flex items-center gap-2 font-bold text-gray-800"><UsersRound className="h-5 w-5" aria-hidden="true" />Most Active Students</h2>
+                  <p className="text-xs text-gray-500 mt-0.5">Members with the most borrows in the period</p>
+                </div>
+                <div className="divide-y divide-gray-100">
+                  {(data?.most_active_students || []).length === 0 ? (
+                    <p className="text-center py-8 text-gray-500 text-sm">No student activity in this period.</p>
+                  ) : (
+                    data.most_active_students.map((s, i) => (
+                      <div key={s.id} className="px-5 py-2.5 flex items-center gap-3">
+                        <span className={`w-5 h-5 rounded-md flex items-center justify-center text-2xs font-bold shrink-0 ${i === 0 ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}`}>{i + 1}</span>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium text-gray-800 truncate">{s.first_name} {s.last_name}</p>
+                          <p className="text-xs text-gray-500 font-mono truncate">{s.customer_id}</p>
+                        </div>
+                        <span className="text-sm font-bold text-gray-800 shrink-0">{s.borrow_count}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Recent library activity */}
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-100">
+              <h2 className="flex items-center gap-2 font-bold text-gray-800"><Clock3 className="h-5 w-5" aria-hidden="true" />Recent Library Activity</h2>
+              <p className="text-xs text-gray-500 mt-0.5">Choose a record type to review the latest activity in {presetLabel.toLowerCase()}.</p>
+            </div>
+            <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-3">
+              {ACTIVITY_TYPES.map((type) => {
+                const count = (data?.recent_activity || []).filter((item) => item.action === type.key).length;
+                const active = selectedActivity === type.key;
+                const tones = {
+                  blue: active ? 'border-blue-400 bg-blue-50 ring-2 ring-blue-100' : 'border-gray-200 hover:border-blue-200',
+                  emerald: active ? 'border-emerald-400 bg-emerald-50 ring-2 ring-emerald-100' : 'border-gray-200 hover:border-emerald-200',
+                  amber: active ? 'border-amber-400 bg-amber-50 ring-2 ring-amber-100' : 'border-gray-200 hover:border-amber-200'
+                };
+                return (
+                  <button
+                    key={type.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setSelectedActivity(type.key);
+                      // The status vocabulary changes with the record type.
+                      setActivityStatus('');
+                    }}
+                    className={`rounded-xl border p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow ${tones[type.tone]}`}
+                  >
+                    <span className="flex items-center justify-between gap-3">
+                      <type.icon className="h-6 w-6" strokeWidth={1.9} aria-hidden="true" />
+                      <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-gray-700 shadow-sm">{count}</span>
+                    </span>
+                    <span className="mt-3 block text-sm font-semibold text-gray-800">{type.label}</span>
+                    <span className="mt-1 block text-xs text-gray-500">For {presetLabel.toLowerCase()}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="border-y border-gray-100 bg-gray-50/70 px-5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-gray-800">{selectedActivityLabel}</h3>
+                  <span className="text-xs text-gray-500">
+                    {activityRecords.length} latest record{activityRecords.length === 1 ? '' : 's'} shown · {presetLabel}
+                  </span>
+                </div>
+
+                {/* Download & print for this section only — top right of its header */}
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <input
+                    type="search"
+                    value={activitySearch}
+                    onChange={(e) => setActivitySearch(e.target.value)}
+                    placeholder="Search this section..."
+                    aria-label={`Search ${selectedActivityLabel}`}
+                    className="print:hidden w-44 px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                  />
+                  <select
+                    value={activityStatus}
+                    onChange={(e) => setActivityStatus(e.target.value)}
+                    aria-label={`Filter ${selectedActivityLabel}`}
+                    className="print:hidden px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                  >
+                    <option value="">
+                      {selectedActivity === 'BORROWED' ? 'All statuses' : selectedActivity === 'RETURNED' ? 'All conditions' : 'All reasons'}
+                    </option>
+                    {ACTIVITY_STATUS[selectedActivity].map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                  <ExportButtons
+                    onExcel={sectionExport.excel}
+                    onPdf={sectionExport.pdf}
+                    onPrint={sectionExport.print}
+                    busy={sectionExport.busy}
+                    excelLabel="Download Excel"
+                    pdfLabel="Download PDF"
+                    printLabel="Print"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="table-wrap">
               <table className="w-full text-sm">
                 <thead>
-                  <tr>
-                    <th className="text-left px-4 py-3 font-semibold">Time</th>
-                    <th className="text-left px-4 py-3 font-semibold">User</th>
-                    <th className="text-left px-4 py-3 font-semibold">Action</th>
-                    <th className="text-left px-4 py-3 font-semibold">Details</th>
+                  <tr className="bg-gray-50/80 border-b border-gray-100">
+                    <th className="text-left px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Borrower / recorded by</th>
+                    <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Book</th>
+                    <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Copy / details</th>
+                    <th className="text-left px-5 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Transaction date</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {filteredAudits.map((a) => (
-                    <tr key={a.id} className="hover:bg-gray-50">
-                      <td className="px-4 py-2 text-xs whitespace-nowrap">{new Date(a.created_at).toLocaleString()}</td>
-                      <td className="px-4 py-2 text-xs">{a.email || 'System'} <span className="text-gray-400 font-mono">{a.customer_id || ''}</span></td>
-                      <td className="px-4 py-2 text-xs"><span className={actionBadge(a.action)}>{a.action}</span></td>
-                      <td className="px-4 py-2 text-xs text-gray-500">{a.details || '-'}</td>
+                  {activityRecords.map((a, i) => (
+                    <tr key={`${a.action}-${a.ts}-${a.copy_code || i}`} className="hover:bg-gray-50/60 transition">
+                      <td className="px-5 py-2.5">
+                        {a.student ? (
+                          <>
+                            <span className="font-medium text-gray-800">{a.student}</span>
+                            {a.customer_id && <span className="block text-xs text-gray-500 font-mono">{a.customer_id}</span>}
+                          </>
+                        ) : <span className="text-gray-500">—</span>}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <span className="font-medium text-gray-800">{a.title}</span>
+                        <span className="mt-0.5 block text-xs text-gray-500">{a.action}</span>
+                      </td>
+                      <td className="px-4 py-2.5 text-xs text-gray-600">
+                        {a.copy_code && <span className="block font-mono">{a.copy_code}</span>}
+                        {a.details && <span className="block text-gray-500">{a.details}</span>}
+                        {!a.copy_code && !a.details && <span className="text-gray-500">—</span>}
+                      </td>
+                      <td className="px-5 py-2.5 text-xs text-gray-600 whitespace-nowrap">
+                        {new Date(a.ts).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      </td>
                     </tr>
                   ))}
-                  {filteredAudits.length === 0 && <tr><td colSpan="4" className="text-center py-8 text-gray-400">{search ? 'No audit logs match your search' : 'No audit logs'}</td></tr>}
+                  {activityRecords.length === 0 && (
+                    <tr><td colSpan="4" className="text-center py-10 text-gray-500">No {selectedActivityLabel.toLowerCase()} for this reporting period.</td></tr>
+                  )}
                 </tbody>
               </table>
-              </div>
-            </>
-          )}
-
-          {/* Print-only footer */}
-          <div className="report-footer" style={{ display: 'none' }}>
-            <div>Hope Haven School Library — Library Activity Report</div>
-            <div>Generated on {generatedAt} by {preparedBy}. For library administration only.</div>
+            </div>
           </div>
-        </div>
+        </>
       )}
     </AdminLayout>
   );

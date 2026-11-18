@@ -2,10 +2,12 @@ import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import AdminLayout from '../components/layout/AdminLayout';
 import UserLayout from '../components/layout/UserLayout';
 import Modal from '../components/common/Modal';
-import { messageService, userService } from '../services';
+import { messageService, userService, fetchAllPages } from '../services';
 import { useAuth } from '../context/AuthContext';
+import { isAdminRole } from '../utils/userRoles';
 import { getSocket } from '../services/socket';
-import { toast } from 'react-toastify';
+import { notifications as toast } from '../utils/notifications';
+import { useNotifications } from '../context/NotificationContext';
 
 const roleLabel = (role) =>
   ({ LIBRARIAN: 'Librarian', STUDENT: 'Student', TEACHER: 'Teacher', GUEST: 'Guest' }[role] || role);
@@ -17,7 +19,7 @@ const roleBadge = (role) => {
     TEACHER: 'bg-violet-50 text-violet-700 border-violet-200',
     GUEST: 'bg-gray-50 text-gray-600 border-gray-200'
   };
-  return `inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${styles[role] || 'bg-gray-50 text-gray-600 border-gray-200'}`;
+  return `inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border ${styles[role] || 'bg-gray-50 text-gray-600 border-gray-200'}`;
 };
 
 const timeAgo = (d) => {
@@ -33,8 +35,9 @@ const timeAgo = (d) => {
 };
 
 const Messages = () => {
+  const { confirm } = useNotifications();
   const { user } = useAuth();
-  const isLibrarian = user?.role === 'LIBRARIAN';
+  const isLibrarian = isAdminRole(user?.role, user?.is_admin);
   const [tab, setTab] = useState('inbox');
   const [inbox, setInbox] = useState([]);
   const [sent, setSent] = useState([]);
@@ -50,57 +53,52 @@ const Messages = () => {
 
   const loadInbox = useCallback(async () => {
     try {
-      const res = await messageService.inbox();
-      setInbox(res.data.data);
-      setUnread(res.data.unread || 0);
+      const rows = await fetchAllPages(
+        (page, limit) => messageService.inbox({ page, limit }),
+        100
+      );
+      setInbox(rows);
+      setUnread(rows.filter((message) => !message.is_read).length);
     } catch (err) {
-      toast.error('Failed to load inbox');
+      setInbox([]);
+      setUnread(0);
+      toast.error(err.response?.data?.message || 'Unable to retrieve inbox messages.');
     }
   }, []);
 
   const loadSent = useCallback(async () => {
     try {
-      const res = await messageService.sent();
-      setSent(res.data.data);
+      const rows = await fetchAllPages(
+        (page, limit) => messageService.sent({ page, limit }),
+        100
+      );
+      setSent(rows);
     } catch (err) {
-      toast.error('Failed to load sent messages');
+      setSent([]);
+      toast.error(err.response?.data?.message || 'Unable to retrieve sent messages.');
     }
   }, []);
 
   const load = async () => {
     setLoading(true);
-    await Promise.all([loadInbox(), loadSent()]);
     try {
+      await Promise.all([loadInbox(), loadSent()]);
       if (isLibrarian) {
-        const res = await userService.list({ limit: 500 });
-        setUsers(res.data.data || []);
+        const rows = await fetchAllPages(
+          (page, limit) => userService.list({ page, limit }),
+          300
+        );
+        setUsers(rows);
       } else {
-        // Members contact the System Administrator (LIB0001). We always have a
-        // static fallback so the recipient picker is never empty, even if the
-        // API call fails or returns nothing.
-        const ADMINS = [
-          // Privacy guard: the System Administrator's email is never shipped to a
-          // member — it is only returned by GET /users/librarian when the caller's
-          // role is LIBRARIAN. This member-side fallback therefore omits the email
-          // entirely; the recipient picker only needs id, name and customer_id.
-          { id: 1, first_name: 'System', last_name: 'Administrator', customer_id: 'LIB0001', role: 'LIBRARIAN' }
-        ];
-        try {
-          const res = await userService.librarian();
-          const lib = res.data.data;
-          setUsers(lib ? [lib] : ADMINS);
-        } catch (err) {
-          // The static System Administrator fallback below is unconditional, so the
-          // recipient picker is always populated. The /users/librarian call here
-          // is a best-effort nicety — no need to alert the member about it.
-          console.debug('Member librarian probe failed (fallback System Administrator used):', err);
-          setUsers(ADMINS);
-        }
+        const res = await userService.librarian();
+        setUsers(res.data.data ? [res.data.data] : []);
       }
     } catch (err) {
-      // recipient picker is optional; ignore failures
+      setUsers([]);
+      toast.error(err.response?.data?.message || 'Unable to retrieve message recipients.');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => { load(); // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -117,8 +115,8 @@ const Messages = () => {
     return () => { socket.off('new_message', handler); };
   }, [loadInbox]);
 
-  const recipients = (users || []).filter(u => u.id !== user?.id && (isLibrarian ? u.role !== 'LIBRARIAN' : true));
-  const librarian = (users || []).find(u => u.role === 'LIBRARIAN');
+  const recipients = (users || []).filter(u => u.id !== user?.id && (isLibrarian ? !isAdminRole(u.role, u.is_admin) : true));
+  const librarian = (users || []).find(u => isAdminRole(u.role, u.is_admin));
 
   const openMessage = async (m) => {
     setSelected(m);
@@ -160,7 +158,12 @@ const Messages = () => {
   };
 
   const handleDelete = async (m) => {
-    if (!window.confirm('Delete this message?')) return;
+    if (!(await confirm({
+      title: 'Delete message?',
+      message: 'Are you sure you want to delete this message?',
+      confirmText: 'Delete message',
+      tone: 'destructive'
+    }))) return;
     try {
       await messageService.remove(m.id);
       toast.success('Message deleted');
@@ -197,7 +200,7 @@ const Messages = () => {
     <Layout>
       <div className="flex flex-wrap justify-between items-center mb-6 gap-3">
         <div>
-          <h1 className="text-3xl sm:text-4xl font-bold text-[#2d6f2d]">Messages</h1>
+          <h1 className="text-3xl sm:text-4xl font-bold text-[#3f6115]">Messages</h1>
           <p className="text-gray-500 text-base mt-1">Talk to the library {isLibrarian ? 'team and members' : 'team'}</p>
         </div>
         <button onClick={() => openCompose()} className="px-5 py-2.5 bg-green-600 text-white rounded-lg hover:bg-green-700 shadow font-semibold">
@@ -209,25 +212,25 @@ const Messages = () => {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         <div className="bg-white rounded-xl border border-gray-200 p-4 flex items-center gap-3 shadow-sm">
           <div>
-            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Unread</p>
-            <p className="text-2xl font-bold text-[#2d6f2d]">{totalUnread}</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Unread</p>
+            <p className="text-2xl font-bold text-[#3f6115]">{totalUnread}</p>
           </div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 flex items-center gap-3 shadow-sm">
           <div>
-            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Inbox</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Inbox</p>
             <p className="text-2xl font-bold text-blue-600">{totalInbox}</p>
           </div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 flex items-center gap-3 shadow-sm">
           <div>
-            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Sent</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Sent</p>
             <p className="text-2xl font-bold text-violet-600">{totalSent}</p>
           </div>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 p-4 flex items-center gap-3 shadow-sm">
           <div>
-            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Results</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Results</p>
             <p className="text-2xl font-bold text-amber-600">{matches}</p>
           </div>
         </div>
@@ -259,7 +262,7 @@ const Messages = () => {
         {loading ? (
           <div className="text-center py-12 text-gray-500">Loading...</div>
         ) : filtered.length === 0 ? (
-          <div className="text-center py-12 text-gray-400">
+          <div className="text-center py-12 text-gray-500">
             {search.trim()
               ? 'No messages match your search.'
               : `No messages yet${tab === 'inbox' ? ' — click "New Message" to start a conversation.' : '.'}`}
@@ -291,12 +294,12 @@ const Messages = () => {
                             <span className={`font-medium truncate ${tab === 'sent' ? 'text-violet-600' : 'text-green-700'}`}>
                               {tab === 'sent' ? 'To: ' : 'From: '}{other.name}
                             </span>
-                            <span className="font-mono text-gray-400">{other.id}</span>
+                            <span className="font-mono text-gray-500">{other.id}</span>
                             <span className={roleBadge(other.role)}>{roleLabel(other.role)}</span>
                           </div>
                         </div>
                       </div>
-                      <span className={`text-xs flex-none ${!m.is_read && tab === 'inbox' ? 'text-green-700 font-semibold' : 'text-gray-400'}`} title={new Date(m.created_at).toLocaleString()}>
+                      <span className={`text-xs flex-none ${!m.is_read && tab === 'inbox' ? 'text-green-700 font-semibold' : 'text-gray-500'}`} title={new Date(m.created_at).toLocaleString()}>
                         {timeAgo(m.created_at)}
                       </span>
                     </div>
@@ -316,7 +319,7 @@ const Messages = () => {
               {tab === 'inbox'
                 ? `From: ${selected.sender_first_name} ${selected.sender_last_name} (${selected.sender_customer_id} · ${roleLabel(selected.sender_role)})`
                 : `To: ${selected.recipient_first_name} ${selected.recipient_last_name} (${selected.recipient_customer_id} · ${roleLabel(selected.recipient_role)})`}
-              <span className="ml-2 text-gray-400">{new Date(selected.created_at).toLocaleString()}</span>
+              <span className="ml-2 text-gray-500">{new Date(selected.created_at).toLocaleString()}</span>
             </p>
             <div className="mt-4 p-4 bg-gray-50 rounded-lg whitespace-pre-wrap text-sm text-gray-700">{selected.body}</div>
             <div className="flex justify-end gap-2 mt-5">
@@ -398,7 +401,7 @@ const Messages = () => {
                 autoFocus
               />
               <div className="flex justify-end mt-1">
-                <span className="text-[11px] text-gray-400 font-medium">{form.body.length} characters</span>
+                <span className="text-xs text-gray-500 font-medium">{form.body.length} characters</span>
               </div>
             </div>
           </div>

@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import Modal from '../common/Modal';
 import { categoryService } from '../../services';
-import { toast } from 'react-toastify';
+import { notifications as toast } from '../../utils/notifications';
+import { ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useNotifications } from '../../context/NotificationContext';
 
 const LEVELS = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
 const LEVEL_COLORS = {
@@ -15,7 +17,8 @@ const LEVEL_COLORS = {
 
 const inputCls = 'w-full px-3 py-2 border rounded-lg text-sm';
 
-const CategoryManager = ({ open, onClose, onSaved }) => {
+const CategoryManager = ({ open, onClose, onSaved, zIndex = 50 }) => {
+  const { confirm } = useNotifications();
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState(null);
@@ -89,7 +92,12 @@ const CategoryManager = ({ open, onClose, onSaved }) => {
   };
 
   const handleDeleteCategory = async (cat) => {
-    if (!window.confirm(`Delete category "${cat.name}"? All its subjects will also be removed. This cannot be undone.`)) return;
+    if (!(await confirm({
+      title: 'Delete category?',
+      message: `Delete category "${cat.name}"? All its subjects will also be removed. This action cannot be undone.`,
+      confirmText: 'Delete category',
+      tone: 'destructive'
+    }))) return;
     try {
       await categoryService.remove(cat.id);
       toast.success('Category deleted');
@@ -140,7 +148,12 @@ const CategoryManager = ({ open, onClose, onSaved }) => {
   };
 
   const handleDeleteSubject = async (cat, subject) => {
-    if (!window.confirm(`Delete subject "${subject.name} (${subject.level})"?`)) return;
+    if (!(await confirm({
+      title: 'Delete subject?',
+      message: `Are you sure you want to delete "${subject.name} (${subject.level})"?`,
+      confirmText: 'Delete subject',
+      tone: 'destructive'
+    }))) return;
     try {
       await categoryService.removeSubject(cat.id, subject.id);
       toast.success('Subject deleted');
@@ -159,12 +172,12 @@ const CategoryManager = ({ open, onClose, onSaved }) => {
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Manage Categories & Subjects" size="xl">
+    <Modal open={open} onClose={onClose} title="Manage Categories & Subjects" size="xl" zIndex={zIndex}>
       <div className="flex items-center justify-between mb-3">
         <div>
-          <button onClick={openAddCategory} className="px-3 py-1.5 bg-primary-600 text-white rounded-lg text-sm hover:bg-primary-700">            + Add Category</button>
+          <button onClick={openAddCategory} className="inline-flex items-center gap-1 px-3 py-1.5 bg-primary-600 text-white rounded-lg text-sm hover:bg-primary-700"><Plus className="h-4 w-4" aria-hidden="true" />Add Category</button>
         </div>
-        <p className="text-xs text-gray-400">Create, edit and delete categories and their subjects (S1–S6)</p>
+        <p className="text-xs text-gray-500">Create, edit and delete categories and their subjects (S1–S6)</p>
       </div>
 
       {loading ? (
@@ -181,11 +194,13 @@ const CategoryManager = ({ open, onClose, onSaved }) => {
                     onClick={() => setExpanded(expanded === cat.id ? null : cat.id)}
                     className={`flex-shrink-0 w-6 h-6 rounded-md flex items-center justify-center text-xs ${expanded === cat.id ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-500'}`}
                   >
-                    {expanded === cat.id ? '−' : '+'}
+                    {expanded === cat.id
+                      ? <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                      : <ChevronDown className="h-4 w-4" aria-hidden="true" />}
                   </button>
                   <span className="font-semibold text-sm text-gray-800">{cat.name}</span>
-                  <span className="px-1.5 py-0.5 bg-gray-100 text-gray-600 rounded text-[10px] font-mono uppercase">{cat.code}</span>
-                  <span className="px-2 py-0.5 bg-primary-100 text-primary-700 rounded-full text-[10px] font-medium">{total} subjects</span>
+                  <span className="px-1.5 py-0.5 bg-gray-100 text-gray-600 rounded text-2xs font-mono uppercase">{cat.code}</span>
+                  <span className="px-2 py-0.5 bg-primary-100 text-primary-700 rounded-full text-2xs font-medium">{total} subjects</span>
                   <span className="ml-auto flex items-center gap-2">
                     <button onClick={() => openEditCategory(cat)} className="text-xs text-violet-600 hover:underline">Edit</button>
                     <button onClick={() => handleDeleteCategory(cat)} className="text-xs text-red-600 hover:underline">Delete</button>
@@ -200,33 +215,33 @@ const CategoryManager = ({ open, onClose, onSaved }) => {
                         return (
                           <div key={level} className={`rounded-md border p-1.5 ${subs.length ? 'bg-white border-gray-200' : 'bg-gray-50 border-dashed border-gray-200'}`}>
                             <div className="flex items-center justify-between mb-1">
-                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${LEVEL_COLORS[level]}`}>{level}</span>
-                              <span className="text-[10px] text-gray-400">{subs.length}</span>
+                              <span className={`px-1.5 py-0.5 rounded text-2xs font-bold ${LEVEL_COLORS[level]}`}>{level}</span>
+                              <span className="text-2xs text-gray-500">{subs.length}</span>
                             </div>
                             <div className="space-y-0.5">
                               {subs.map(s => (
                                 <div key={s.id} className="flex items-center justify-between group">
                                   <span className="text-xs text-gray-700 truncate">{s.name}</span>
                                   <span className="flex-shrink-0 hidden group-hover:flex items-center gap-1">
-<button onClick={() => editSubject(cat, s)} title="Edit" className="text-base text-violet-600 hover:text-violet-800 leading-none">✎</button>
-<button onClick={() => handleDeleteSubject(cat, s)} title="Delete" className="text-base text-red-600 hover:text-red-800 leading-none">🗑</button>
+<button onClick={() => editSubject(cat, s)} title="Edit" aria-label="Edit subject" className="text-violet-600 hover:text-violet-800 leading-none"><Pencil className="h-4 w-4" strokeWidth={1.9} aria-hidden="true" /></button>
+<button onClick={() => handleDeleteSubject(cat, s)} title="Delete" aria-label="Delete subject" className="text-red-600 hover:text-red-800 leading-none"><Trash2 className="h-4 w-4" strokeWidth={1.9} aria-hidden="true" /></button>
                                   </span>
                                 </div>
                               ))}
-                              {subs.length === 0 && <p className="text-[10px] text-gray-400 italic">(empty)</p>}
+                              {subs.length === 0 && <p className="text-2xs text-gray-500 italic">(empty)</p>}
                             </div>
                           </div>
                         );
                       })}
                     </div>
-                    <button onClick={() => addSubjectTo(cat)} className="text-xs text-primary-600 hover:underline">+ Add Subject</button>
+                    <button onClick={() => addSubjectTo(cat)} className="inline-flex items-center text-xs text-primary-600 hover:underline"><Plus className="mr-0.5 h-3.5 w-3.5" aria-hidden="true" />Add Subject</button>
                   </div>
                 )}
               </div>
             );
           })}
           {categories.length === 0 && (
-            <div className="text-center py-8 text-gray-400 border rounded-lg bg-white text-sm">No categories yet. Add your first catalog category.</div>
+            <div className="text-center py-8 text-gray-500 border rounded-lg bg-white text-sm">No categories yet. Add your first catalog category.</div>
           )}
         </div>
       )}
@@ -246,7 +261,7 @@ const CategoryManager = ({ open, onClose, onSaved }) => {
           <div className="mb-3">
             <label className="block text-xs font-medium text-gray-600 mb-1">Short Code *</label>
             <input value={catForm.code} onChange={(e) => setCatForm({ ...catForm, code: e.target.value })} placeholder="e.g. CCB" className={`${inputCls} font-mono uppercase`} required />
-            <p className="text-[10px] text-gray-400 mt-1">A short, unique label used when showing the category (auto uppercased).</p>
+            <p className="text-2xs text-gray-500 mt-1">A short, unique label used when showing the category (auto uppercased).</p>
           </div>
           <div className="mb-4">
             <label className="block text-xs font-medium text-gray-600 mb-1">Description</label>

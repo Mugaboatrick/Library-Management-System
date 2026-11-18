@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const { pool } = require('../config/db');
 const { generateCustomerId } = require('./customerUtils');
+const { getRoleId } = require('./userRoles');
 
 // Seed script: creates default users with proper bcrypt hashes
 async function seed() {
@@ -13,6 +14,10 @@ async function seed() {
       ('STUDENT', 'Student borrower'),
       ('TEACHER', 'Teacher borrower'),
       ('GUEST', 'Temporary guest borrower')`);
+    const roleIds = {};
+    for (const role of ['LIBRARIAN', 'STUDENT', 'TEACHER']) {
+      roleIds[role] = await getRoleId(pool, role);
+    }
 
     // Librarian
     const libPassword = await bcrypt.hash('admin123', 10);
@@ -24,9 +29,9 @@ async function seed() {
     );
     if (libExist.length === 0) {
       await pool.query(
-        `INSERT INTO users (first_name, last_name, email, phone, password, role, customer_id, status)
-         VALUES ('System', 'Administrator', 'librarian@hopehaven.edu', '0788000000', ?, 'LIBRARIAN', ?, 'ACTIVE')`,
-        [libPassword, libId]
+        `INSERT INTO users (first_name, last_name, email, phone, password, role, role_id, customer_id, status)
+         VALUES ('System', 'Administrator', 'librarian@hopehaven.edu', '0788000000', ?, 'LIBRARIAN', ?, ?, 'ACTIVE')`,
+        [libPassword, roleIds.LIBRARIAN, libId]
       );
       console.log('✔ Librarian created (librarian@hopehaven.edu / admin123)');
     }
@@ -39,9 +44,9 @@ async function seed() {
     );
     if (stuExist.length === 0) {
       await pool.query(
-        `INSERT INTO users (first_name, last_name, email, phone, password, role, customer_id, status)
-         VALUES ('John', 'Doe', 'student@hopehaven.edu', '0788111111', ?, 'STUDENT', ?, 'ACTIVE')`,
-        [stuPassword, stuId]
+        `INSERT INTO users (first_name, last_name, email, phone, password, role, role_id, customer_id, status)
+         VALUES ('John', 'Doe', 'student@hopehaven.edu', '0788111111', ?, 'STUDENT', ?, ?, 'ACTIVE')`,
+        [stuPassword, roleIds.STUDENT, stuId]
       );
       console.log('✔ Student created (student@hopehaven.edu / student123)');
     }
@@ -54,9 +59,9 @@ async function seed() {
     );
     if (tchExist.length === 0) {
       await pool.query(
-        `INSERT INTO users (first_name, last_name, email, phone, password, role, customer_id, status)
-         VALUES ('Jane', 'Smith', 'teacher@hopehaven.edu', '0788222222', ?, 'TEACHER', ?, 'ACTIVE')`,
-        [tchPassword, tchId]
+        `INSERT INTO users (first_name, last_name, email, phone, password, role, role_id, customer_id, status)
+         VALUES ('Jane', 'Smith', 'teacher@hopehaven.edu', '0788222222', ?, 'TEACHER', ?, ?, 'ACTIVE')`,
+        [tchPassword, roleIds.TEACHER, tchId]
       );
       console.log('✔ Teacher created (teacher@hopehaven.edu / teacher123)');
     }

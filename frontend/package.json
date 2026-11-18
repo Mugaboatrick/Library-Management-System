@@ -1,14 +1,17 @@
 {
   "name": "hope-haven-library-frontend",
   "version": "1.0.0",
+  "description": "Hope Haven Library — Library Management System (Frontend)",
   "private": true,
   "dependencies": {
     "@zxing/browser": "^0.1.5",
     "@zxing/library": "^0.21.3",
     "axios": "^1.7.4",
+    "exceljs": "^4.4.0",
     "html5-qrcode": "^2.3.8",
     "jsbarcode": "^3.12.3",
     "jspdf": "^2.5.1",
+    "lucide-react": "^1.58.0",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -17,7 +20,8 @@
     "react-qr-code": "^2.0.12",
     "react-router-dom": "^6.26.0",
     "react-toastify": "^10.0.5",
-    "socket.io-client": "^4.8.3"
+    "socket.io-client": "^4.8.3",
+    "xlsx": "^0.18.5"
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0",

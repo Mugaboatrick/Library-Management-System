@@ -14,6 +14,9 @@ router.use(auth, requireRole('LIBRARIAN'));
 router.get('/', fineController.listFines);
 router.post('/:fine_id/pay', fineController.payFine);
 router.put('/:fine_id/waive', fineController.waiveFine);
+// Correcting a compensation amount. Deliberately not a PUT on the fine itself:
+// only the compensation charge can be amended here, and only while it is open.
+router.patch('/:fine_id/compensation', fineController.amendCompensation);
 router.get('/payments/all', fineController.listPayments);
 
 module.exports = router;

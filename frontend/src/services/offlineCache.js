@@ -34,7 +34,7 @@ async function withStore(mode, fn) {
 const offlineCache = {
   // Download + persist the e-book file for offline reading
   async save(ebookId, title, url) {
-    const res = await fetch(url);
+    const res = await fetch(url, { credentials: 'include' });
     if (!res.ok) throw new Error(res.status === 403 ? 'Download not allowed' : `Download failed (${res.status})`);
     const blob = await res.blob();
     const record = { id: `ebook_${ebookId}`, ebookId, title, blob, format: blob.type, downloadedAt: Date.now() };

@@ -1,12 +1,16 @@
 {
   "name": "hope-haven-library-backend",
   "version": "1.0.0",
-  "description": "Hope Haven Smart Library Management & E-Book System - Backend API",
+  "description": "Hope Haven Library — Library Management System (Backend API)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
-    "seed": "node utils/seed.js"
+    "test": "node --test",
+    "seed": "node utils/seed.js",
+    "db:reconcile": "node scripts/reconcileExistingSchema.js",
+    "db:admin-invitation-management": "node scripts/migrateAdminInvitationManagement.js",
+    "bootstrap:librarian": "node scripts/bootstrapLibrarian.js"
   },
   "keywords": [
     "library",
@@ -21,6 +25,7 @@
     "compression": "^1.8.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
+    "exceljs": "^4.4.0",
     "express": "^4.19.2",
     "express-rate-limit": "^7.4.0",
     "helmet": "^7.1.0",
@@ -29,6 +34,7 @@
     "multer": "^1.4.5-lts.1",
     "mysql2": "^3.11.0",
     "node-cron": "^3.0.3",
+    "nodemailer": "^10.1.1",
     "qrcode": "^1.5.3",
     "sharp": "^0.35.4",
     "socket.io": "^4.8.3",

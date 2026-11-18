@@ -4,7 +4,8 @@ import UserLayout from '../components/layout/UserLayout';
 import { useAuth } from '../context/AuthContext';
 import { authService } from '../services';
 import { buildLibraryCardDataUrl, downloadCardImage } from '../utils/cardRenderer';
-import { toast } from 'react-toastify';
+import { notifications as toast } from '../utils/notifications';
+import { BRAND } from '../config/branding';
 
 const MyQRCode = () => {
   const { user } = useAuth();
@@ -107,10 +108,10 @@ const MyQRCode = () => {
         <div className="bg-white rounded-2xl shadow-lg border border-gray-200 p-6 text-gray-900">
           <div className="flex justify-between items-start mb-6">
             <div className="flex items-center gap-2">
-              <img src="/hope-logo.png" alt="Hope Haven Library" className="w-10 h-10 object-contain" />
+              <img src={BRAND.logoPath} alt={BRAND.logoAlt} className="w-10 h-10 object-contain" />
               <div>
-                <div className="text-lg font-bold text-gray-900">Hope Haven School Library</div>
-                <div className="text-xs text-gray-500">Smart Library Access Card</div>
+                <div className="text-lg font-bold text-gray-900">{BRAND.name}</div>
+                <div className="text-xs text-gray-500">{BRAND.description}</div>
               </div>
             </div>
           </div>
@@ -125,12 +126,12 @@ const MyQRCode = () => {
               <div className="flex justify-center mb-6">
                 {generatingImage ? (
                   <div className="w-44 h-44 bg-white rounded-lg flex items-center justify-center">
-                    <span className="text-gray-400 text-sm">Loading...</span>
+                    <span className="text-gray-500 text-sm">Loading...</span>
                   </div>
                 ) : qrDataUrl ? (
                   <img src={qrDataUrl} alt="QR Code" className="w-44 h-44 bg-white p-2 rounded-lg" />
                 ) : (
-                  <div className="w-44 h-44 bg-white rounded-lg flex items-center justify-center text-gray-400 text-sm">
+                  <div className="w-44 h-44 bg-white rounded-lg flex items-center justify-center text-gray-500 text-sm">
                     No QR card
                   </div>
                 )}

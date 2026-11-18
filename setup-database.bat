@@ -1,33 +1,28 @@
 @echo off
 REM ============================================================
-REM Hope Haven Library - Database Setup Helper
+REM Hope Haven Library - Fresh Database Setup
 REM Requires mysql client in PATH (or edit MYSQL below)
 REM ============================================================
 
 set MYSQL=mysql
 set DBUSER=root
-set /p DBPASS=Enter MySQL root password (empty for none): 
 
 echo.
-echo [1/2] Creating schema and tables...
-%MYSQL% -u %DBUSER% -p%DBPASS% < "%~dp0database\schema.sql"
+echo Importing the complete schema and reference data.
+echo This creates hope_haven_library and intentionally fails if it already exists.
+%MYSQL% -u %DBUSER% -p < "%~dp0database\hope_haven_library_rebuilt.sql"
 if errorlevel 1 (
-  echo ERROR creating schema. Check credentials.
-  pause
-  exit /b 1
-)
-
-echo [2/2] Loading seed data (demo users, books)...
-%MYSQL% -u %DBUSER% -p%DBPASS% < "%~dp0database\seed.sql"
-if errorlevel 1 (
-  echo ERROR loading seed data.
+  echo ERROR importing schema. No database or table was dropped.
+  echo Check credentials and confirm hope_haven_library does not already exist.
   pause
   exit /b 1
 )
 
 echo.
-echo Done! Now update backend\.env with your DB password.
-echo Then run:  cd backend ^&^& npm install ^&^& npm start
-echo            cd frontend ^&^& npm install ^&^& npm start
+echo Schema created. No demo users or sample book records were inserted.
+echo Set DB_HOST, DB_PORT, DB_USER, DB_PASSWORD and DB_NAME in backend\.env.
+echo Set DB_NAME=hope_haven_library.
+echo Then run:  cd backend ^&^& npm start
+echo            cd frontend ^&^& npm run dev
 echo.
 pause

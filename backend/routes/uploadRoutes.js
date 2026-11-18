@@ -10,10 +10,11 @@ router.use('/qrcards', express.static(path.join(__dirname, '..', 'uploads', 'qrc
 // Export endpoint to allow downloading QR card as image with auth
 const { auth } = require('../middleware/auth');
 const { pool } = require('../config/db');
+const { isLibraryAdminRole } = require('../utils/userRoles');
 
 router.get('/card/:userId', auth, async (req, res) => {
   try {
-    const userId = req.user.role === 'LIBRARIAN' ? req.params.userId : req.user.id;
+    const userId = isLibraryAdminRole(req.user.role) ? req.params.userId : req.user.id;
     const [cards] = await pool.query(
       `SELECT qr_code_url FROM customer_cards WHERE user_id = ? AND status = 'ACTIVE' ORDER BY id DESC LIMIT 1`,
       [userId]

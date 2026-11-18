@@ -101,4 +101,77 @@ const uploadProfile = multer({
   limits: { fileSize: 5 * 1024 * 1024 }
 });
 
-module.exports = { uploadEbook, uploadEbookBundle, uploadGeneral, uploadProfile, ebooksDir, qrcardsDir, profilesDir, coversDir };
+// Book cover image upload. Reuses coversDir — the same folder and the same
+// static route (/uploads/covers) that already serve e-book covers — so cover
+// art for both kinds of book lives in one place instead of a second,
+// duplicate storage system.
+const coverStorage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, coversDir),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    cb(null, `${Date.now()}_${uuidv4()}${ext}`);
+  }
+});
+
+const coverFilter = (req, file, cb) => {
+  const allowed = ['.jpg', '.jpeg', '.png', '.gif', '.webp'];
+  const ext = path.extname(file.originalname).toLowerCase();
+  if (allowed.includes(ext)) {
+    cb(null, true);
+  } else {
+    cb(new Error('Cover must be an image file (jpg, png, gif or webp)'));
+  }
+};
+
+const uploadCover = multer({
+  storage: coverStorage,
+  fileFilter: coverFilter,
+  limits: { fileSize: 5 * 1024 * 1024 }
+});
+
+const patronWorkbookStorage = multer.memoryStorage();
+const patronWorkbookFilter = (req, file, cb) => {
+  if (path.extname(file.originalname).toLowerCase() === '.xlsx') return cb(null, true);
+  cb(new Error('Only .xlsx Excel workbooks are allowed'));
+};
+const uploadPatronWorkbook = multer({
+  storage: patronWorkbookStorage,
+  fileFilter: patronWorkbookFilter,
+  limits: { fileSize: 20 * 1024 * 1024, files: 1 }
+});
+const patronWorkbookUpload = (req, res, next) =>
+  uploadPatronWorkbook.single('file')(req, res, (err) => {
+    if (!err) return next();
+    const message = err.code === 'LIMIT_FILE_SIZE'
+      ? 'Excel workbook is too large. The maximum size is 20 MB.'
+      : err.message || 'Could not read the Excel workbook';
+    return res.status(400).json({ success: false, message });
+  });
+
+// Multer reports a bad file as an error that would otherwise surface as a
+// generic 500. Convert it into a 400 with a message the librarian can act on,
+// since the field itself is doing the validating here.
+const MAX_COVER_BYTES = 5 * 1024 * 1024;
+const coverUpload = (req, res, next) =>
+  uploadCover.single('cover')(req, res, (err) => {
+    if (!err) return next();
+    const message = err.code === 'LIMIT_FILE_SIZE'
+      ? `Cover image is too large. The maximum size is ${Math.round(MAX_COVER_BYTES / (1024 * 1024))} MB.`
+      : err.message || 'Could not read that image file. Please try another file.';
+    return res.status(400).json({ success: false, message });
+  });
+
+module.exports = {
+  uploadEbook,
+  uploadEbookBundle,
+  uploadGeneral,
+  uploadProfile,
+  uploadCover,
+  coverUpload,
+  patronWorkbookUpload,
+  MAX_COVER_BYTES,
+  ebooksDir,
+  qrcardsDir,
+  profilesDir,
+  coversDir
+};

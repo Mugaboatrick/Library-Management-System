@@ -1,6 +1,6 @@
 // Compact, human-printable payload carried by a book barcode label.
 //
-//   HH1|<copyCode>|<title>|<author>|<category>|<subject>|<level>|<shelf>
+//   HH1|<copyCode>|<title>|<author>|<category>|<subject>|<level>|<shelf>|<year>
 //
 // The first field is the copy code, so a scan resolves the exact physical copy
 // without a second lookup. The remaining fields are the book metadata the admin
@@ -23,7 +23,9 @@ const FIELDS = [
   { key: 'category', max: 16 },
   { key: 'subject', max: 16 },
   { key: 'grade_level', max: 4 },
-  { key: 'shelf_location', max: 12 }
+  { key: 'shelf_location', max: 12 },
+  // Appended later: publication year. Legacy 8-field payloads stay readable.
+  { key: 'publish_year', max: 4 }
 ];
 
 const MAX_PAYLOAD = 200;
@@ -57,11 +59,13 @@ const parse = (raw) => {
   if (!text.toUpperCase().startsWith(PREFIX + SEP)) return null;
 
   const parts = text.slice(PREFIX.length + 1).split(SEP);
-  if (parts.length !== FIELDS.length) return null;
+  // Accept the current field count and the legacy one (before publish_year was
+  // appended), so labels printed before the field was added still resolve.
+  if (parts.length !== FIELDS.length && parts.length !== FIELDS.length - 1) return null;
 
   const out = { version: PREFIX };
   FIELDS.forEach((f, i) => {
-    out[f.key] = parts[i].trim();
+    out[f.key] = (parts[i] || '').trim();
   });
   if (!out.copy_code) return null;
   return out;

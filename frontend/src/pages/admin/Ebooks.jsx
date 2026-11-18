@@ -1,30 +1,58 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
+import { BookOpen, MoreVertical, Pencil, Timer, Trash2 } from 'lucide-react';
 import JsBarcode from 'jsbarcode';
 import AdminLayout from '../../components/layout/AdminLayout';
 import Modal from '../../components/common/Modal';
 import CategoryManager from '../../components/admin/CategoryManager';
-import { ebookService, bookService, categoryService, reportService } from '../../services';
-import { toast } from 'react-toastify';
+import AddEbookPanel from '../../components/admin/AddEbookPanel';
+import LanguageSelect from '../../components/admin/LanguageSelect';
+import { ebookService, bookService, categoryService, languageService, reportService, fetchAllPages } from '../../services';
+import { notifications as toast } from '../../utils/notifications';
 import RelabelScannerModal from '../../components/admin/RelabelScannerModal';
 import { ACCESS_MODES, accessModeBadge } from '../../utils/ebookAccess';
+import { useAuth } from '../../context/AuthContext';
+import { useNotifications } from '../../context/NotificationContext';
+import { isSuperAdmin } from '../../utils/userRoles';
 
 const AdminEbooks = () => {
+  const { user } = useAuth();
+  const showOwners = isSuperAdmin(user);
+  const { confirm } = useNotifications();
+  const navigate = useNavigate();
   const [ebooks, setEbooks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [uploadModal, setUploadModal] = useState(false);
   const [uploadTab, setUploadTab] = useState('hard');
-  const [form, setForm] = useState({ title: '', author: '', category: '', subject: '', section: '', grade_level: '', isbn: '', access_mode: 'READ_ONLY', qr_code: '' });
+  const [form, setForm] = useState({ title: '', author: '', category: '', subject: '', section: '', grade_level: '', language_id: '', isbn: '', access_mode: 'READ_ONLY', qr_code: '' });
   const [hardForm, setHardForm] = useState({ shelf_location: '', copies: 1, first_copy_code: '' });
   const [captureScanOpen, setCaptureScanOpen] = useState(false);
   const [captureError, setCaptureError] = useState('');
   const [barcodePreview, setBarcodePreview] = useState('');
   const [file, setFile] = useState(null);
   const [cover, setCover] = useState(null);
-  const [changingMode, setChangingMode] = useState(null);
   const [managedCats, setManagedCats] = useState([]);
   const [catManagerOpen, setCatManagerOpen] = useState(false);
+  const [languages, setLanguages] = useState([]);
+  const [languagesLoading, setLanguagesLoading] = useState(true);
+
+  // "Add New E-Book" panel — the shared AddEbookPanel component owns the
+  // fields, validation and upload while it is open.
+  const [addEbookModal, setAddEbookModal] = useState(false);
+
+  // Three-dot "More actions" menu on a row (null = every menu closed).
+  const [menuOpenId, setMenuOpenId] = useState(null);
+
+  // Read button state: the reader only opens with a short-lived read-session
+  // token (rt) issued by the API, so the button issues one before navigating.
+  const [openingId, setOpeningId] = useState(null);
+
+  // Edit e-book modal (metadata + access status).
+  const [editModal, setEditModal] = useState(false);
+  const [editId, setEditId] = useState(null);
+  const [editForm, setEditForm] = useState({ title: '', author: '', subject: '', section: '', grade_level: '', isbn: '', access_mode: 'READ_ONLY' });
+  const [editSaving, setEditSaving] = useState(false);
 
   // Generated linear barcodes are saved as the first copy's code and can be
   // scanned later from the Borrow/Return page.
@@ -42,10 +70,13 @@ const AdminEbooks = () => {
   const load = async () => {
     setLoading(true);
     try {
-      const res = await ebookService.list({ limit: 300, search });
-      setEbooks(res.data.data);
+      const rows = await fetchAllPages(
+        (page, limit) => ebookService.list({ page, limit, search, include_inactive: true }),
+        100
+      );
+      setEbooks(rows);
     } catch (err) {
-      toast.error('Failed to load e-books');
+      toast.error(err.response?.data?.message || 'Unable to retrieve e-book records.');
     } finally {
       setLoading(false);
     }
@@ -66,6 +97,17 @@ const AdminEbooks = () => {
       .then(res => setManagedCats(res.data.data || []))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!uploadModal) return undefined;
+    let active = true;
+    setLanguagesLoading(true);
+    languageService.active()
+      .then((res) => { if (active) setLanguages(res.data?.data || []); })
+      .catch(() => { if (active) setLanguages([]); })
+      .finally(() => { if (active) setLanguagesLoading(false); });
+    return () => { active = false; };
+  }, [uploadModal]);
 
   // Subjects are stored per category (subjects.category_id). The dropdown must
   // only ever offer the subjects that belong to the category currently chosen,
@@ -102,6 +144,11 @@ const AdminEbooks = () => {
     [form.category, subjectsByCategory]
   );
 
+  const editSubjects = useMemo(
+    () => (editForm.section ? subjectsByCategory[editForm.section] || [] : []),
+    [editForm.section, subjectsByCategory]
+  );
+
   useEffect(() => { loadAllSubjects(); }, []);
 
   const reloadManagedCategories = async () => {
@@ -117,27 +164,29 @@ const AdminEbooks = () => {
     }
   };
 
-  // Builds a code for a copy whose book carries no barcode of its own.
-  //
-  // The canonical format is BOOK<id>-C1 and only the server can produce it,
-  // because it needs the book id, which does not exist until the row is
-  // inserted. So this is a stand-in: it is what the operator sees and approves,
-  // and the value the server actually stores is what the final label is built
-  // from. If it ever collided the server silently substitutes BOOK<id>-C1, and
-  // the label printed after saving would then show that instead.
-  const generateCopyCode = () => {
-    // Code128 encodes A-Z, 0-9 and '-', so stay inside that alphabet rather
-    // than letting a random string produce an unencodable value.
-    const stamp = Date.now().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-6).padStart(6, '0');
-    const salt = Math.floor(Math.random() * 46656)
-      .toString(36)
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, '')
-      .padStart(3, '0');
-    const code = `HH${stamp}${salt}`;
-    setHardForm((prev) => ({ ...prev, first_copy_code: code }));
-    setCaptureError('');
-    toast.success(`Generated ${code}`);
+  // Ask the shared backend allocator for the first copy's HHR label. Keeping
+  // generation server-side is what guarantees the three-digit suffix is unique
+  // across the whole library; the browser never invents a barcode.
+  const generateCopyCode = async () => {
+    try {
+      const res = await bookService.previewNewCopyCodes({
+        category: form.category,
+        author: form.author,
+        count: 1
+      });
+      const code = res.data?.codes?.[0];
+      if (!code) {
+        setCaptureError('Enter a category first, then generate a barcode.');
+        return;
+      }
+      setHardForm((prev) => ({ ...prev, first_copy_code: code }));
+      setCaptureError('');
+      toast.success(`Generated ${code}`);
+    } catch (err) {
+      const message = err.response?.data?.message || 'Could not generate a barcode. Leave the field blank and save to let the server assign one.';
+      setCaptureError(message);
+      toast.error(message);
+    }
   };
 
   // Live preview so the operator can see the symbol they are about to commit to
@@ -175,12 +224,13 @@ const AdminEbooks = () => {
     setUploadModal(false);
   };
 
-  // The printed symbol carries ONLY the copy code (e.g. BOOK042-C1).
+  // The printed symbol carries ONLY the copy code (e.g. HHRCCBMUG001).
   //
   // It used to carry the whole "HH1|copy|title|author|category|subject|level|
   // shelf" payload, but Code128 spends 11 modules per character, so a 72-char
   // payload produced a ~1650px wide label. At 1px modules that is physically
-  // unusable on a book spine. The copy code alone encodes in ~123 modules.
+  // unusable on a book spine. The short HHR copy code alone encodes in ~167
+  // modules.
   //
   // Nothing is lost operationally: scanning the copy code hits
   // GET /api/books/resolve-scan, which returns title, author, category, subject,
@@ -330,6 +380,10 @@ const AdminEbooks = () => {
         toast.error('Please choose a Category');
         return;
       }
+      if (!form.language_id) {
+        toast.error('Please choose a Language. Add one in Categories & Subjects → Languages if the list is empty.');
+        return;
+      }
       const copies = parseInt(hardForm.copies, 10);
       if (!copies || copies < 1) {
         toast.error('Number of Copies must be at least 1');
@@ -345,6 +399,7 @@ const AdminEbooks = () => {
           // subject and level could never be recovered.
           subject: form.subject,
           grade_level: form.grade_level,
+          language_id: form.language_id,
           shelf_location: hardForm.shelf_location,
           copies,
           // Optional. When the operator scanned or typed the barcode printed on
@@ -363,7 +418,7 @@ const AdminEbooks = () => {
         // barcode already printed on the book, if it has one.
         setSavedLabelCopyId(res.data.first_copy_id ?? null);
         setUploadModal(false);
-        setForm({ title: '', author: '', category: '', subject: '', section: '', grade_level: '', isbn: '', access_mode: 'READ_ONLY', qr_code: '' });
+        setForm({ title: '', author: '', category: '', subject: '', section: '', grade_level: '', language_id: '', isbn: '', access_mode: 'READ_ONLY', qr_code: '' });
         setHardForm({ shelf_location: '', copies: 1, first_copy_code: '' });
         load();
         if (label) {
@@ -405,27 +460,101 @@ const AdminEbooks = () => {
     }
   };
 
-  const handleAccessModeChange = async (id, access_mode) => {
-    setChangingMode(id);
+  // Add New E-Book submission lives in the shared AddEbookPanel component
+  // (also used by the Books page) — one form, one backend integration.
+
+  // Real stored size: ebooks.file_size is written by the upload endpoint from
+  // the bytes on disk, so this is never invented. Missing metadata renders an
+  // em dash instead of a fake "0.0 MB".
+  const formatFileSize = (bytes) => {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n <= 0) return '—';
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  // Opening the reader without a read-session token makes EReader bounce back
+  // to /reader with an error, so always go through issueReadSession first —
+  // the same flow the My E-books page uses.
+  const openReader = async (eb) => {
+    if (openingId) return;
+    setOpeningId(eb.id);
     try {
-      const res = await ebookService.setAccessMode(id, { access_mode });
-      toast.success(res.data.message);
+      const res = await ebookService.readSession(eb.id);
+      navigate(`/reader/${eb.id}?rt=${encodeURIComponent(res.data.token)}`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'You are not authorized to read this e-book.');
+    } finally {
+      setOpeningId(null);
+    }
+  };
+
+  const openEdit = (eb) => {
+    setEditId(eb.id);
+    setEditForm({
+      title: eb.title || '',
+      author: eb.author || '',
+      subject: eb.subject || '',
+      section: eb.section || '',
+      grade_level: eb.grade_level || '',
+      isbn: eb.isbn || '',
+      access_mode: eb.access_mode || 'READ_ONLY'
+    });
+    setEditModal(true);
+  };
+
+  const handleEditSubmit = async (e) => {
+    e.preventDefault();
+    if (!editForm.title.trim()) {
+      toast.error('Title is required');
+      return;
+    }
+    if (editForm.subject && !editForm.section) {
+      toast.error('Select a category before choosing a subject');
+      return;
+    }
+    if (editForm.subject && !editSubjects.includes(editForm.subject)) {
+      toast.error('Choose a subject that belongs to the selected category');
+      return;
+    }
+    setEditSaving(true);
+    try {
+      await ebookService.update(editId, {
+        title: editForm.title,
+        author: editForm.author || null,
+        subject: editForm.subject || null,
+        section: editForm.section || null,
+        grade_level: editForm.grade_level,
+        isbn: editForm.isbn || null
+      });
+      const current = ebooks.find((b) => b.id === editId);
+      if (current && current.access_mode !== editForm.access_mode) {
+        await ebookService.setAccessMode(editId, { access_mode: editForm.access_mode });
+      }
+      toast.success('E-book updated');
+      setEditModal(false);
       load();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to update access mode');
+      toast.error(err.response?.data?.message || 'Failed to update e-book');
     } finally {
-      setChangingMode(null);
+      setEditSaving(false);
     }
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this e-book?')) return;
+    if (!(await confirm({
+      title: 'Delete e-book?',
+      message: 'Are you sure you want to delete this e-book? This action cannot be undone.',
+      confirmText: 'Delete e-book',
+      tone: 'destructive'
+    }))) return;
     try {
       const res = await ebookService.remove(id);
       toast.success(res.data.message);
       load();
     } catch (err) {
-      toast.error('Failed to delete');
+      toast.error(err.response?.data?.message || 'Failed to delete e-book');
     }
   };
 
@@ -458,17 +587,24 @@ const AdminEbooks = () => {
 
   return (
     <AdminLayout>
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
         <div>
           <h1 className="text-3xl sm:text-4xl font-bold text-[#2d6f2d]">E-Book Management</h1>
           <p className="text-[#2d6f2d]/80 text-base mt-1">Upload and manage digital learning resources</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button onClick={handleCron} className="px-4 py-2 border rounded-lg text-sm hover:bg-gray-50" title="Manually run fine calculation cron">
-            ⏱ Run Fine Cron
+            <Timer className="mr-1 inline h-4 w-4" aria-hidden="true" />Run Fine Cron
           </button>
-          <button onClick={() => setUploadModal(true)} className="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700">
-            + Upload E-Book
+          <button
+            onClick={() => { setUploadTab('hard'); setUploadModal(true); }}
+            className="px-4 py-2 border border-primary-300 text-primary-800 rounded-lg text-sm font-medium hover:bg-primary-50"
+            title="Register a physical copy and print its barcode label"
+          >
+            + Hard Book
+          </button>
+          <button onClick={() => setAddEbookModal(true)} className="px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-semibold hover:bg-primary-700 transition">
+            + Add E-Book
           </button>
         </div>
       </div>
@@ -481,7 +617,7 @@ const AdminEbooks = () => {
           <div className="flex flex-col sm:flex-row items-start gap-4">
             <div className="bg-white rounded-lg p-3 border border-emerald-200 shrink-0">
               <img src={savedLabel.dataUrl} alt="Printable book barcode" className="w-40" />
-              <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10px] text-gray-600">
+              <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 text-2xs text-gray-600">
                 {[
                   ['Title', savedLabel.title],
                   ['Author', savedLabel.author],
@@ -492,7 +628,7 @@ const AdminEbooks = () => {
                 ].map(([k, v]) => (
                   <div key={k} className="flex min-w-0 gap-1">
                     <dt className="shrink-0 font-medium text-gray-500">{k}:</dt>
-                    <dd className="truncate" title={v || ''}>{v || <span className="text-gray-400">—</span>}</dd>
+                    <dd className="truncate" title={v || ''}>{v || <span className="text-gray-500">—</span>}</dd>
                   </div>
                 ))}
               </dl>
@@ -585,25 +721,25 @@ const AdminEbooks = () => {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-3 relative overflow-hidden">
           <div className="absolute inset-y-0 left-0 w-1 bg-indigo-400"></div>
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Total titles</p>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Total titles</p>
           <p className="text-2xl font-bold text-indigo-600">{ebooks.length}</p>
           <p className="text-xs text-gray-500">digital books</p>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-3 relative overflow-hidden">
           <div className="absolute inset-y-0 left-0 w-1 bg-primary-500"></div>
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Categories</p>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Categories</p>
           <p className="text-2xl font-bold text-primary-700">{stats.categories}</p>
           <p className="text-xs text-gray-500">sections used</p>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-3 relative overflow-hidden">
           <div className="absolute inset-y-0 left-0 w-1 bg-pink-400"></div>
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Formats</p>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Formats</p>
           <p className="text-2xl font-bold text-pink-600">{stats.formats}</p>
           <p className="text-xs text-gray-500">file types</p>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-3 relative overflow-hidden">
           <div className="absolute inset-y-0 left-0 w-1 bg-blue-400"></div>
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Read online</p>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Read online</p>
           <p className="text-2xl font-bold text-blue-600">{stats.readOnly}</p>
           <p className="text-xs text-gray-500">{stats.borrowable} borrowable</p>
         </div>
@@ -639,13 +775,13 @@ const AdminEbooks = () => {
               <thead className="bg-gray-50">
                 <tr>
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Title</th>
+                  {showOwners && <th className="text-left px-4 py-3 font-semibold text-gray-600">Owner</th>}
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Author</th>
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Subject</th>
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Section</th>
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Level</th>
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Format</th>
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Size</th>
-                  <th className="text-left px-4 py-3 font-semibold text-gray-600">Access</th>
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Actions</th>
                 </tr>
               </thead>
@@ -655,9 +791,14 @@ const AdminEbooks = () => {
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-medium text-gray-800">{eb.title}</span>
-                        {eb.qr_code && <span className="px-1.5 py-0.5 bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100 rounded text-[10px] font-mono max-w-[120px] truncate" title="Book barcode — used when borrowing">Code: {eb.qr_code}</span>}
+                        {eb.qr_code && <span className="px-1.5 py-0.5 bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100 rounded text-2xs font-mono max-w-[120px] truncate" title="Book barcode — used when borrowing">Code: {eb.qr_code}</span>}
                       </div>
                     </td>
+                    {showOwners && (
+                      <td className="px-4 py-3 text-xs text-gray-600">
+                        {eb.owner_admin_name || (eb.owner_admin_id ? `Former admin #${eb.owner_admin_id}` : 'Unassigned historical record')}
+                      </td>
+                    )}
                     <td className="px-4 py-3">{eb.author || 'Unknown author'}</td>
                     <td className="px-4 py-3">
                       <span className="px-2 py-0.5 bg-blue-50 text-blue-700 ring-1 ring-blue-100 rounded-md text-xs font-medium">{eb.subject || '—'}</span>
@@ -673,40 +814,66 @@ const AdminEbooks = () => {
                     <td className="px-4 py-3">
                       <span className="px-2 py-0.5 bg-gray-100 text-gray-600 rounded-md text-xs font-medium">{eb.format || '—'}</span>
                     </td>
-                    <td className="px-4 py-3 text-xs text-gray-500">{((eb.file_size || 0) / 1024 / 1024).toFixed(1)} MB</td>
+                    <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">{formatFileSize(eb.file_size)}</td>
                     <td className="px-4 py-3">
-                      {(() => { const b = accessModeBadge(eb.access_mode); return (
-                        <span className={`px-2 py-0.5 rounded text-xs font-medium ${b.className}`} title={b.hint}>{b.label}</span>
-                      ); })()}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-1.5">
-                        <Link
-                          to={`/reader/${eb.id}`}
-                          title="Read-only — downloading & copying are not allowed"
-                          className="px-2.5 py-1.5 bg-primary-600 text-white rounded-md text-xs hover:bg-primary-700 transition"
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openReader(eb)}
+                          disabled={openingId === eb.id}
+                          title="Open this e-book in the reader"
+                          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-primary-600 text-white text-xs font-semibold hover:bg-primary-700 transition disabled:opacity-60 disabled:cursor-wait"
                         >
-                          Read
-                        </Link>
-                        <select
-                          value={eb.access_mode}
-                          disabled={changingMode === eb.id}
-                          onChange={(e) => handleAccessModeChange(eb.id, e.target.value)}
-                          className="px-2 py-1.5 border rounded-md text-xs bg-white focus:ring-2 focus:ring-primary-500 disabled:opacity-60"
-                        >
-                          {ACCESS_MODES.map(m => (
-                            <option key={m.value} value={m.value}>{m.label}</option>
-                          ))}
-                        </select>
-                        <button onClick={() => handleDelete(eb.id)} className="px-2.5 py-1.5 bg-red-600 text-white rounded-md text-xs hover:bg-red-700 transition">
-                          Delete
+                          <BookOpen className="w-3.5 h-3.5" />
+                          {openingId === eb.id ? 'Opening…' : 'Read'}
                         </button>
+                        {(() => { const b = accessModeBadge(eb.access_mode); return (
+                          <span className={`inline-flex items-center h-8 px-2 rounded-md text-xs font-medium whitespace-nowrap ${b.className}`} title={b.hint}>{b.label}</span>
+                        ); })()}
+                        {['LIBRARIAN', 'SUPER_ADMIN'].includes(user?.role) && (
+                          <div className="relative">
+                            <button
+                              type="button"
+                              onClick={() => setMenuOpenId(menuOpenId === eb.id ? null : eb.id)}
+                              title="More actions"
+                              aria-label="More actions"
+                              aria-haspopup="menu"
+                              aria-expanded={menuOpenId === eb.id}
+                              className="inline-flex items-center justify-center h-8 w-8 rounded-md border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 hover:text-gray-700 transition"
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+                            {menuOpenId === eb.id && (
+                              <>
+                                <div className="fixed inset-0 z-20" onClick={() => setMenuOpenId(null)} />
+                                <div className="absolute right-0 top-full mt-1 z-30 w-36 bg-white border border-gray-200 rounded-lg shadow-lg py-1 overflow-hidden">
+                                  <button
+                                    type="button"
+                                    onClick={() => { setMenuOpenId(null); openEdit(eb); }}
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5 text-gray-500" />
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => { setMenuOpenId(null); handleDelete(eb.id); }}
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-red-50 transition"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    Delete
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </td>
                   </tr>
                 ))}
                 {ebooks.length === 0 && (
-                  <tr><td colSpan="9" className="text-center py-10 text-gray-400">{search ? 'No e-books match your search' : 'No e-books uploaded yet'}</td></tr>
+                  <tr><td colSpan={showOwners ? 9 : 8} className="text-center py-10 text-gray-500">{search ? 'No e-books match your search' : 'No e-books uploaded yet'}</td></tr>
                 )}
               </tbody>
             </table>
@@ -714,10 +881,162 @@ const AdminEbooks = () => {
         </div>
       )}
 
+      <AddEbookPanel
+        open={addEbookModal}
+        onClose={() => setAddEbookModal(false)}
+        onSaved={load}
+        managedCats={managedCats}
+      />
+
+      <Modal open={editModal} onClose={() => setEditModal(false)} title="Edit E-Book" size="lg">
+        <form onSubmit={handleEditSubmit}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Title *</label>
+              <input
+                value={editForm.title}
+                onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Author</label>
+              <input
+                value={editForm.author}
+                onChange={(e) => setEditForm({ ...editForm, author: e.target.value })}
+                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Category</label>
+              <select
+                value={editForm.section}
+                onChange={(e) => {
+                  const section = e.target.value;
+                  setEditForm((current) => ({ ...current, section, subject: '' }));
+                }}
+                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
+                <option value="">-- Select category --</option>
+                {(() => {
+                  const names = managedCats.map((c) => c.name);
+                  if (editForm.section && !names.includes(editForm.section)) names.unshift(editForm.section);
+                  return names.map((n) => <option key={n} value={n}>{n}</option>);
+                })()}
+              </select>
+            </div>
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-gray-600">Subject</label>
+                <button
+                  type="button"
+                  onClick={() => setCatManagerOpen(true)}
+                  className="text-xs font-semibold text-primary-700 hover:underline"
+                >
+                  Manage subjects
+                </button>
+              </div>
+              <select
+                value={editForm.subject}
+                onChange={(e) => setEditForm({ ...editForm, subject: e.target.value })}
+                disabled={!editForm.section || editSubjects.length === 0}
+                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none disabled:bg-gray-50 disabled:text-gray-500 disabled:cursor-not-allowed"
+              >
+                {!editForm.section ? (
+                  <option value="">Select a category first</option>
+                ) : editSubjects.length === 0 ? (
+                  <option value="">No subjects configured for this category</option>
+                ) : (
+                  <>
+                    <option value="">Select a subject</option>
+                    {editForm.subject && !editSubjects.includes(editForm.subject) && (
+                      <option value={editForm.subject}>{editForm.subject} (not in this category)</option>
+                    )}
+                    {editSubjects.map((subject) => (
+                      <option key={subject} value={subject}>{subject}</option>
+                    ))}
+                  </>
+                )}
+              </select>
+              {editForm.section && editSubjects.length === 0 && (
+                <p className="mt-1 text-xs text-amber-700">
+                  This category has no subjects yet. Use Manage subjects to add one.
+                </p>
+              )}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Level</label>
+              <select
+                value={editForm.grade_level}
+                onChange={(e) => setEditForm({ ...editForm, grade_level: e.target.value })}
+                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              >
+                <option value="">--</option>
+                {['S1', 'S2', 'S3', 'S4', 'S5', 'S6'].map((l) => (
+                  <option key={l} value={l}>{l}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">ISBN</label>
+              <input
+                value={editForm.isbn}
+                onChange={(e) => setEditForm({ ...editForm, isbn: e.target.value })}
+                className="w-full px-3 py-2 border rounded-lg text-sm font-mono focus:ring-2 focus:ring-primary-500 focus:outline-none"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Access Status</label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {ACCESS_MODES.map((m) => (
+                  <label
+                    key={m.value}
+                    className={`flex items-start gap-2 p-2.5 border rounded-lg cursor-pointer transition text-xs ${
+                      editForm.access_mode === m.value
+                        ? 'border-primary-500 bg-primary-50 ring-1 ring-primary-200'
+                        : 'border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="edit_access_mode"
+                      value={m.value}
+                      checked={editForm.access_mode === m.value}
+                      onChange={(e) => setEditForm({ ...editForm, access_mode: e.target.value })}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <span className="block font-semibold text-gray-700">{m.label}</span>
+                      <span className="block text-2xs text-gray-500 mt-0.5">{m.hint}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 mt-5">
+            <button
+              type="button"
+              onClick={() => setEditModal(false)}
+              className="px-4 py-2 border rounded-lg text-sm text-gray-600 hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={editSaving}
+              className="px-4 py-2 bg-[#8DC640] text-white rounded-lg text-sm font-semibold hover:bg-[#7ab332] transition disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {editSaving ? 'Saving…' : 'Save Changes'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
       <Modal open={uploadModal} onClose={closeUpload} title={uploadTab === 'hard' ? 'Add Hard Book' : 'Upload Online E-Book'} size="xl">
         <form onSubmit={handleUpload}>
-          {/* Upload type selector */}
-          <div className="mb-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
             <button
               type="button"
               onClick={() => setUploadTab('hard')}
@@ -727,7 +1046,7 @@ const AdminEbooks = () => {
                   : 'border-gray-200 bg-white text-gray-500 hover:border-amber-300'
               }`}
             >
-               Hard Book <span className="block text-[11px] font-medium opacity-70">Physical — create a barcode label</span>
+               Hard Book <span className="block text-xs font-medium opacity-70">Physical — create a barcode label</span>
             </button>
             <button
               type="button"
@@ -738,7 +1057,7 @@ const AdminEbooks = () => {
                   : 'border-gray-200 bg-white text-gray-500 hover:border-indigo-300'
               }`}
             >
-               Online E-Book <span className="block text-[11px] font-medium opacity-70">Digital file — no barcode</span>
+               Online E-Book <span className="block text-xs font-medium opacity-70">Digital file — no barcode</span>
             </button>
           </div>
           {/* Book details */}
@@ -793,7 +1112,7 @@ const AdminEbooks = () => {
                     value={form.subject}
                     onChange={(e) => setForm({ ...form, subject: e.target.value })}
                     disabled={!form.category}
-                    className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed"
+                    className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none disabled:bg-gray-50 disabled:text-gray-500 disabled:cursor-not-allowed"
                   >
                     {!form.category ? (
                       <option value="">-- Select a category first --</option>
@@ -834,6 +1153,18 @@ const AdminEbooks = () => {
                   <h4 className="text-sm font-bold text-gray-800">Hard Book Info</h4>
                 </div>
                 <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="sm:col-span-2">
+                    <label htmlFor="hard-book-language" className="block text-xs font-semibold text-gray-600 mb-1">Language *</label>
+                    <LanguageSelect
+                      id="hard-book-language"
+                      languages={languages}
+                      value={form.language_id}
+                      onChange={(languageId) => setForm((prev) => ({ ...prev, language_id: languageId }))}
+                      loading={languagesLoading}
+                      required
+                    />
+                    <p className="mt-1 text-2xs text-gray-500">Managed in Categories &amp; Subjects → Languages. Only active languages are offered.</p>
+                  </div>
                   <div>
                     <label className="block text-xs font-semibold text-gray-600 mb-1">Shelf Location</label>
                     <input
@@ -860,7 +1191,7 @@ const AdminEbooks = () => {
                       publisher already printed on it. */}
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-semibold text-gray-600 mb-1">
-                      Barcode <span className="font-normal text-gray-400">(optional)</span>
+                      Barcode <span className="font-normal text-gray-500">(optional)</span>
                     </label>
                     <div className="flex flex-wrap gap-2">
                       <input
@@ -899,7 +1230,7 @@ const AdminEbooks = () => {
                         <img src={barcodePreview} alt="Barcode preview" className="h-16" />
                         <div className="min-w-0">
                           <p className="text-xs font-semibold text-gray-700">Preview</p>
-                          <p className="text-[11px] text-gray-500">
+                          <p className="text-xs text-gray-500">
                             Used for the first copy on save. The full label with the book details is
                             printable straight after saving.
                           </p>
@@ -913,7 +1244,7 @@ const AdminEbooks = () => {
                         </div>
                       </div>
                     )}
-                    <p className="mt-1.5 text-[11px] text-gray-500">
+                    <p className="mt-1.5 text-xs text-gray-500">
                       {hardForm.first_copy_code.trim()
                         ? 'The first copy will use this code. You can re-print or change it after saving.'
                         : 'Leave empty and the system generates a code, then prints a label for it.'}
@@ -927,7 +1258,7 @@ const AdminEbooks = () => {
                       <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/40 overflow-hidden">
                         <div className="px-3 py-2 border-b border-emerald-100 flex items-center gap-2">
                           <span className="text-emerald-700 text-xs font-bold">Saved with this barcode</span>
-                          <span className="text-[10px] text-emerald-700/70">
+                          <span className="text-2xs text-emerald-700/70">
                             stored on the copy record and printed under the barcode
                           </span>
                         </div>
@@ -943,19 +1274,19 @@ const AdminEbooks = () => {
                             ['Number of copies', hardForm.copies]
                           ].map(([label, value, mono]) => (
                             <div key={label} className="min-w-0 flex gap-2">
-                              <dt className="text-[11px] text-gray-500 shrink-0 w-[104px]">{label}</dt>
+                              <dt className="text-xs text-gray-500 shrink-0 w-[104px]">{label}</dt>
                               <dd
-                                className={`text-[11px] font-medium text-gray-800 truncate ${
+                                className={`text-xs font-medium text-gray-800 truncate ${
                                   mono ? 'font-mono' : ''
                                 }`}
                                 title={String(value ?? '')}
                               >
-                                {String(value ?? '').trim() || <span className="text-gray-400 font-normal">not set</span>}
+                                {String(value ?? '').trim() || <span className="text-gray-500 font-normal">not set</span>}
                               </dd>
                             </div>
                           ))}
                         </dl>
-                        <p className="px-3 pb-2.5 text-[10px] leading-relaxed text-gray-500">
+                        <p className="px-3 pb-2.5 text-2xs leading-relaxed text-gray-500">
                           The barcode symbol holds only the copy code so it stays narrow enough to scan off
                           a book spine. Scanning it looks the full record up from the database, and the
                           label prints these details as readable text.
@@ -983,7 +1314,7 @@ const AdminEbooks = () => {
                       onChange={(e) => setFile(e.target.files[0])}
                       className="w-full px-3 py-2 border rounded-lg text-sm"
                     />
-                    <p className="text-[10px] text-gray-400 mt-1">Max 100 MB — PDF or EPUB only</p>
+                    <p className="text-2xs text-gray-500 mt-1">Max 100 MB — PDF or EPUB only</p>
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-gray-600 mb-1">Cover Image (optional, jpg/png)</label>
@@ -993,7 +1324,7 @@ const AdminEbooks = () => {
                       onChange={(e) => setCover(e.target.files[0])}
                       className="w-full px-3 py-2 border rounded-lg text-sm"
                     />
-                    <p className="text-[10px] text-gray-400 mt-1">Shown as the book cover in the library</p>
+                    <p className="text-2xs text-gray-500 mt-1">Shown as the book cover in the library</p>
                   </div>
                 </div>
               </div>
@@ -1019,7 +1350,7 @@ const AdminEbooks = () => {
                         />
                         <span className="text-sm text-gray-700">
                           <span className="font-medium">{m.label}</span>
-                          <span className="block text-xs text-gray-400">{m.hint}</span>
+                          <span className="block text-xs text-gray-500">{m.hint}</span>
                         </span>
                       </label>
                     ))}

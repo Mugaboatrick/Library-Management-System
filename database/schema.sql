@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS roles (
   id INT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(50) NOT NULL UNIQUE,
   description VARCHAR(255),
+  is_admin TINYINT(1) NOT NULL DEFAULT 0,
+  responsibility VARCHAR(30) NOT NULL DEFAULT 'NONE',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
@@ -27,16 +29,59 @@ CREATE TABLE IF NOT EXISTS users (
   phone VARCHAR(20),
   class_name VARCHAR(50),
   password VARCHAR(255) NOT NULL,
-  role VARCHAR(20) NOT NULL DEFAULT 'STUDENT', -- STUDENT | TEACHER | GUEST | LIBRARIAN
-  role_id INT,
+  role VARCHAR(50) NOT NULL DEFAULT 'STUDENT',
+  role_id INT NOT NULL,
+  role_title VARCHAR(100) NULL,
+  educational_responsibility VARCHAR(255) NULL,
+  owner_admin_id INT NULL,
   customer_id VARCHAR(20) NOT NULL UNIQUE,     -- STU0001 / TCH0001 / GST0001
   physical_card_no VARCHAR(50) NULL,           -- legacy numeric card serials such as 19989204
-  status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE', -- ACTIVE | BLOCKED | SUSPENDED
+  status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE', -- ACTIVE | BLOCKED | SUSPENDED | DELETED (anonymized history reference)
+  session_version INT UNSIGNED NOT NULL DEFAULT 0,
+  temporary_password_expires_at DATETIME NULL,
   blocked_reason VARCHAR(255),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE SET NULL
+  FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE RESTRICT,
+  KEY idx_users_owner_admin (owner_admin_id),
+  CONSTRAINT fk_users_owner_admin FOREIGN KEY (owner_admin_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
+
+-- Retained for compatibility with the initial administrator migration.
+-- Current authorization is role-based and does not read individual grants.
+CREATE TABLE IF NOT EXISTS admin_permissions (
+  user_id INT NOT NULL,
+  permission_key VARCHAR(60) NOT NULL,
+  granted_by INT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, permission_key),
+  CONSTRAINT fk_admin_permissions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_admin_permissions_grantor FOREIGN KEY (granted_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS admin_password_tokens (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  token_hash CHAR(64) NOT NULL UNIQUE,
+  purpose ENUM('INVITE', 'RESET') NOT NULL,
+  expires_at DATETIME NOT NULL,
+  used_at DATETIME NULL,
+  revoked_at DATETIME NULL,
+  created_by INT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_admin_password_tokens_user (user_id),
+  CONSTRAINT fk_admin_password_tokens_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_admin_password_tokens_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Per-librarian dashboard navigation choices; one preference row per account.
+CREATE TABLE IF NOT EXISTS user_sidebar_preferences (
+  user_id INT NOT NULL PRIMARY KEY,
+  sidebar_links JSON NOT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_user_sidebar_preferences_user
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ------------------------------------------------------------
 -- 3. customer_cards (QR Access Cards)
@@ -54,25 +99,65 @@ CREATE TABLE IF NOT EXISTS customer_cards (
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------
--- 4. books
+-- 4. languages (managed book languages, e.g. English, Kinyarwanda)
 -- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS languages (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  code VARCHAR(20) NULL,
+  description VARCHAR(255) NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_language_name (name),
+  UNIQUE KEY uq_language_code (code)
+) ENGINE=InnoDB;
+
+-- ------------------------------------------------------------
+-- 4b. books
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS shelf_locations (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  code VARCHAR(50) NOT NULL,
+  description VARCHAR(255) NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_shelf_location_name (name),
+  UNIQUE KEY uq_shelf_location_code (code)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS books (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  isbn VARCHAR(30) NOT NULL UNIQUE,
+  isbn VARCHAR(30) NULL,
   title VARCHAR(255) NOT NULL,
   author VARCHAR(255),
   category VARCHAR(100),
   subject VARCHAR(150),
-  section VARCHAR(100),
+  language_id INT NULL,
   grade_level VARCHAR(50),
   publisher VARCHAR(150),
   publish_year INT,
+  price DECIMAL(10,2) NULL,
+  currency_code CHAR(3) NOT NULL DEFAULT 'USD',
   shelf_location VARCHAR(50),
+  shelf_location_id INT NULL,
+  owner_admin_id INT NULL,
   total_copies INT NOT NULL DEFAULT 1,
   available_copies INT NOT NULL DEFAULT 1,
   description TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_books_shelf_location_id (shelf_location_id),
+  KEY idx_books_owner_created (owner_admin_id, created_at),
+  KEY idx_books_language_id (language_id),
+  CONSTRAINT fk_books_shelf_location FOREIGN KEY (shelf_location_id)
+    REFERENCES shelf_locations(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_books_language FOREIGN KEY (language_id)
+    REFERENCES languages(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_books_owner_admin FOREIGN KEY (owner_admin_id)
+    REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------
@@ -107,14 +192,29 @@ CREATE TABLE IF NOT EXISTS subjects (
 CREATE TABLE IF NOT EXISTS book_copies (
   id INT AUTO_INCREMENT PRIMARY KEY,
   book_id INT NOT NULL,
-  copy_code VARCHAR(30) NOT NULL UNIQUE,     -- BOOK001-C1
+  copy_code VARCHAR(30) NOT NULL UNIQUE,     -- HHRCCBMUG001 (new) or a preserved manual/legacy code
   -- Printed-label payload: HH1|<copyCode>|<title>|<author>|<category>|<subject>|<level>|<shelf>
   barcode_payload VARCHAR(255),
-  status VARCHAR(20) NOT NULL DEFAULT 'AVAILABLE', -- AVAILABLE | BORROWED | RETIRED
+  status VARCHAR(20) NOT NULL DEFAULT 'AVAILABLE', -- AVAILABLE | UNAVAILABLE | BORROWED | RETIRED
   retired_reason VARCHAR(50),
+  initial_condition VARCHAR(20) NULL DEFAULT NULL,
+  current_condition VARCHAR(20) NULL DEFAULT NULL,
+  initial_damage_description TEXT NULL,
+  initial_condition_date TIMESTAMP NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
   INDEX idx_copy_payload (barcode_payload)
+) ENGINE=InnoDB;
+
+-- ------------------------------------------------------------
+-- 5b. barcode_sequences (atomic allocator for HHR suffixes)
+--     One row per HHR + category code + author surname prefix.
+--     Created lazily at runtime if an older database lacks it.
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS barcode_sequences (
+  prefix VARCHAR(32) NOT NULL,
+  last_value INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (prefix)
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------
@@ -126,11 +226,19 @@ CREATE TABLE IF NOT EXISTS borrowings (
   copy_id INT NOT NULL,
   borrow_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   due_date DATETIME NOT NULL,
+  condition_at_issue VARCHAR(20) NULL,
+  condition_at_issue_date TIMESTAMP NULL,
+  -- The borrowing period the librarian chose, in days. Stored alongside
+  -- due_date so the agreed period is still known after the deadline passes
+  -- and so it can be shown on the loan record. NULL on legacy rows.
+  loan_days INT NULL,
   returned_date DATETIME NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'BORROWED', -- BORROWED | RETURNED | OVERDUE
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  FOREIGN KEY (copy_id) REFERENCES book_copies(id) ON DELETE CASCADE
+  FOREIGN KEY (copy_id) REFERENCES book_copies(id) ON DELETE CASCADE,
+  -- The daily sweep reads active loans by due date; this keeps that scan cheap.
+  KEY idx_borrowings_due (status, due_date)
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------
@@ -145,12 +253,34 @@ CREATE TABLE IF NOT EXISTS returns (
   return_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   days_overdue INT DEFAULT 0,
   fine_amount DECIMAL(10,2) DEFAULT 0,
+  item_condition VARCHAR(20) NULL,
   condition_note VARCHAR(255),
   handled_by INT, -- librarian user id
+  condition_at_return VARCHAR(20) NULL,
+  new_damage_description TEXT NULL,
+  new_damage_date TIMESTAMP NULL,
   FOREIGN KEY (borrowing_id) REFERENCES borrowings(id) ON DELETE CASCADE,
   FOREIGN KEY (user_id) REFERENCES users(id),
   FOREIGN KEY (book_id) REFERENCES books(id),
   FOREIGN KEY (copy_id) REFERENCES book_copies(id)
+) ENGINE=InnoDB;
+
+-- ------------------------------------------------------------
+-- 7b. copy_condition_history (audited physical-copy assessments)
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS copy_condition_history (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  copy_id INT NOT NULL,
+  previous_condition VARCHAR(20) NULL,
+  `condition` VARCHAR(20) NOT NULL,
+  action VARCHAR(20) NOT NULL DEFAULT 'ASSESSMENT',
+  description TEXT NULL,
+  reason TEXT NULL,
+  changed_by INT NULL,
+  changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (copy_id) REFERENCES book_copies(id) ON DELETE CASCADE,
+  FOREIGN KEY (changed_by) REFERENCES users(id) ON DELETE SET NULL,
+  INDEX idx_copy_condition_history (copy_id, changed_at)
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------
@@ -161,12 +291,18 @@ CREATE TABLE IF NOT EXISTS fines (
   user_id INT NOT NULL,
   borrowing_id INT,
   amount DECIMAL(10,2) NOT NULL DEFAULT 0,
+  currency_code CHAR(3) NOT NULL DEFAULT 'RWF',
+  fine_type VARCHAR(20) NOT NULL DEFAULT 'OVERDUE',
   days_overdue INT DEFAULT 0,
   status VARCHAR(20) NOT NULL DEFAULT 'UNPAID', -- UNPAID | PAID | WAIVED
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  FOREIGN KEY (borrowing_id) REFERENCES borrowings(id) ON DELETE SET NULL
+  FOREIGN KEY (borrowing_id) REFERENCES borrowings(id) ON DELETE SET NULL,
+  -- One row per loan per reason. The daily job updates this row instead of
+  -- inserting a new one, and a return finalises the amount in place, so a
+  -- repeated job run or a double-clicked return can never bill twice.
+  UNIQUE KEY uq_fine_per_loan_type (borrowing_id, fine_type)
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------
@@ -264,10 +400,27 @@ CREATE TABLE IF NOT EXISTS notifications (
   title VARCHAR(255) NOT NULL,
   message TEXT NOT NULL,
   data JSON NULL,
+  -- The charge this notification is about, when there is one. A compensation
+  -- message keeps pointing at its fine so the centre can render the CURRENT
+  -- balance rather than the figure that was true when it was written. Deleting
+  -- the fine leaves the message readable (ON DELETE SET NULL).
+  fine_id INT NULL,
   is_read TINYINT(1) NOT NULL DEFAULT 0,
+  -- "Keep this one". Bookmarks are never cleared automatically.
+  is_bookmarked TINYINT(1) NOT NULL DEFAULT 0,
+  -- Written at most once per event, enforced by the database. Callers supply
+  -- '$.dedupe_key' in data, e.g. 'COMPENSATION:57' or 'REMINDER:412'. NULL
+  -- (every ordinary notification) is not constrained, so normal messages are
+  -- unaffected.
+  dedupe_key VARCHAR(140) GENERATED ALWAYS AS (JSON_UNQUOTE(JSON_EXTRACT(data, '$.dedupe_key'))) STORED,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  INDEX idx_notif_user (user_id, is_read)
+  FOREIGN KEY (fine_id) REFERENCES fines(id) ON DELETE SET NULL,
+  INDEX idx_notif_user (user_id, is_read),
+  INDEX idx_notif_fine (fine_id),
+  INDEX idx_notif_bookmark (user_id, is_bookmarked),
+  UNIQUE KEY uq_notif_dedupe (dedupe_key)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -285,6 +438,45 @@ CREATE TABLE IF NOT EXISTS messages (
   INDEX idx_msg_sender (sender_id, sender_deleted, created_at),
   INDEX idx_msg_recipient (recipient_id, is_read)
 ) ENGINE=InnoDB;
+
+-- ------------------------------------------------------------
+-- DEAR Book Club memberships
+-- Club categories are intentionally fixed; member profiles remain in users.
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS dear_book_club_memberships (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  student_user_id INT NOT NULL,
+  category ENUM('READING', 'WRITING', 'CHESS', 'SCRABBLE') NOT NULL,
+  status ENUM('ACTIVE', 'COMPLETED', 'TRANSFERRED') NOT NULL DEFAULT 'ACTIVE',
+  joined_at DATE NOT NULL,
+  completed_at DATE NULL,
+  transferred_at DATE NULL,
+  destination_category ENUM('READING', 'WRITING', 'CHESS', 'SCRABBLE') NULL,
+  transfer_reason TEXT NULL,
+  favorite_genre VARCHAR(100) NULL,
+  notes TEXT NULL,
+  transferred_from_membership_id INT NULL,
+  created_by INT NULL,
+  updated_by INT NULL,
+  active_student_category VARCHAR(64)
+    GENERATED ALWAYS AS (
+      CASE WHEN status = 'ACTIVE' THEN CONCAT(category, ':', student_user_id) ELSE NULL END
+    ) STORED,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_dear_club_student
+    FOREIGN KEY (student_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_dear_club_previous_membership
+    FOREIGN KEY (transferred_from_membership_id) REFERENCES dear_book_club_memberships(id) ON DELETE SET NULL,
+  CONSTRAINT fk_dear_club_created_by
+    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_dear_club_updated_by
+    FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL,
+  UNIQUE KEY uq_dear_club_active_student_category (active_student_category),
+  KEY idx_dear_club_category_status_joined (category, status, joined_at),
+  KEY idx_dear_club_student_history (student_user_id, created_at),
+  KEY idx_dear_club_destination (destination_category, transferred_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ------------------------------------------------------------
 -- Categories: professional catalog categories (CCB, Nov, Reference, Biblical)
@@ -317,12 +509,49 @@ CROSS JOIN (SELECT 'S1' AS level UNION SELECT 'S2' UNION SELECT 'S3' UNION SELEC
 -- users here (bcrypt hashes are generated in seed.sql).
 -- ============================================================
 
-INSERT INTO roles (name, description) VALUES
-  ('LIBRARIAN', 'System administrator'),
-  ('STUDENT', 'Student borrower'),
-  ('TEACHER', 'Teacher borrower'),
-  ('GUEST', 'Temporary guest borrower')
-ON DUPLICATE KEY UPDATE name = VALUES(name);
+INSERT INTO roles (name, description, is_admin, responsibility) VALUES
+  ('SUPER_ADMIN', 'Unrestricted system administrator', 1, 'ALL'),
+  ('SECONDARY_ADMIN', 'Secondary education administrator', 1, 'SECONDARY'),
+  ('TVET_ADMIN', 'Technical and vocational education administrator', 1, 'TVET'),
+  ('LIBRARIAN', 'Legacy system administrator', 1, 'ALL'),
+  ('STUDENT', 'Student borrower', 0, 'NONE'),
+  ('TEACHER', 'Teacher borrower', 0, 'NONE'),
+  ('GUEST', 'Temporary guest borrower', 0, 'NONE')
+ON DUPLICATE KEY UPDATE
+  description = VALUES(description),
+  is_admin = VALUES(is_admin),
+  responsibility = VALUES(responsibility);
+
+DROP TRIGGER IF EXISTS users_role_sync_before_insert;
+DROP TRIGGER IF EXISTS users_role_sync_before_update;
+
+DELIMITER //
+CREATE TRIGGER users_role_sync_before_insert
+BEFORE INSERT ON users
+FOR EACH ROW
+BEGIN
+  DECLARE matched_role_id INT DEFAULT NULL;
+  SET NEW.role = UPPER(TRIM(NEW.role));
+  SET matched_role_id = (SELECT id FROM roles WHERE name = NEW.role LIMIT 1);
+  IF matched_role_id IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Unknown Hope Haven user role';
+  END IF;
+  SET NEW.role_id = matched_role_id;
+END//
+
+CREATE TRIGGER users_role_sync_before_update
+BEFORE UPDATE ON users
+FOR EACH ROW
+BEGIN
+  DECLARE matched_role_id INT DEFAULT NULL;
+  SET NEW.role = UPPER(TRIM(NEW.role));
+  SET matched_role_id = (SELECT id FROM roles WHERE name = NEW.role LIMIT 1);
+  IF matched_role_id IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Unknown Hope Haven user role';
+  END IF;
+  SET NEW.role_id = matched_role_id;
+END//
+DELIMITER ;
 
 -- ============================================================
 -- Sample Books (optional starter data)
@@ -333,10 +562,24 @@ VALUES
   ('9780000000002', 'English Literature', 'Author B', 'English', 'Hope Press', 2020, 'B-2', 2, 2),
   ('9780000000003', 'Physics Basics', 'Author C', 'Science', 'National Pub', 2022, 'C-3', 4, 4);
 
+INSERT IGNORE INTO shelf_locations (name, code, description, is_active)
+SELECT DISTINCT TRIM(shelf_location), UPPER(TRIM(shelf_location)), 'Imported from existing book records', 1
+FROM books
+WHERE shelf_location IS NOT NULL
+  AND TRIM(shelf_location) <> ''
+  AND UPPER(TRIM(shelf_location)) <> 'DIGITAL';
+
+UPDATE books b
+JOIN shelf_locations sl ON UPPER(TRIM(b.shelf_location)) = sl.code
+SET b.shelf_location_id = sl.id
+WHERE b.shelf_location_id IS NULL
+  AND b.shelf_location IS NOT NULL
+  AND TRIM(b.shelf_location) <> ''
+  AND UPPER(TRIM(b.shelf_location)) <> 'DIGITAL';
+
 -- Create copies for sample books if they don't exist
 INSERT IGNORE INTO book_copies (book_id, copy_code, status)
 SELECT b.id, CONCAT('BOOK', LPAD(b.id, 3, '0'), '-C', c.n), 'AVAILABLE'
 FROM books b
 JOIN (SELECT 1 n UNION SELECT 2 UNION SELECT 3 UNION SELECT 4) c
   ON c.n <= b.total_copies;
-

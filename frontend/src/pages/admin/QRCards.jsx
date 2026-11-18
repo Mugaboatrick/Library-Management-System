@@ -5,7 +5,10 @@ import Modal from '../../components/common/Modal';
 import UserAvatar from '../../components/common/UserAvatar';
 import { userService } from '../../services';
 import { buildLibraryCardDataUrl, downloadCardImage } from '../../utils/cardRenderer';
-import { toast } from 'react-toastify';
+import { notifications as toast } from '../../utils/notifications';
+import { Plus } from 'lucide-react';
+import { useNotifications } from '../../context/NotificationContext';
+import { BRAND } from '../../config/branding';
 
 const roleBadge = (role) => {
   const map = {
@@ -14,7 +17,7 @@ const roleBadge = (role) => {
     TEACHER: 'bg-purple-50 text-purple-700 border-purple-200',
     GUEST: 'bg-gray-50 text-gray-600 border-gray-200'
   };
-  return `px-2 py-0.5 rounded-full text-[10px] font-semibold border ${map[role] || 'bg-gray-50 text-gray-600 border-gray-200'}`;
+  return `px-2 py-0.5 rounded-full text-2xs font-semibold border ${map[role] || 'bg-gray-50 text-gray-600 border-gray-200'}`;
 };
 
 const statusClasses = {
@@ -24,11 +27,12 @@ const statusClasses = {
   INACTIVE: 'bg-gray-100 text-gray-500'
 };
 
-const statusBadge = (status) => `px-2 py-0.5 rounded-full text-[10px] font-semibold ${statusClasses[status] || 'bg-gray-100 text-gray-500'}`;
+const statusBadge = (status) => `px-2 py-0.5 rounded-full text-2xs font-semibold ${statusClasses[status] || 'bg-gray-100 text-gray-500'}`;
 
 const inputCls = 'w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-green-500';
 
 const AdminQRCards = () => {
+  const { confirm } = useNotifications();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -115,7 +119,12 @@ const AdminQRCards = () => {
   const noCardCount = users.length - membersWithCards;
 
   const handleCreateQR = async (userId) => {
-    if (!window.confirm('A new QR access card will be created for this user. The user can then present this card to sign in at the library. Continue?')) return;
+    if (!(await confirm({
+      title: 'Create QR access card?',
+      message: 'A new QR access card will be created for this user. They can present it to sign in at the library.',
+      confirmText: 'Create card',
+      tone: 'warning'
+    }))) return;
     setGeneratingQR(userId);
     try {
       await userService.regenerateQR(userId);
@@ -129,7 +138,12 @@ const AdminQRCards = () => {
   };
 
   const handleRegenerateQR = async (userId) => {
-    if (!window.confirm("You are about to regenerate this user's QR access card. Please note that the current card will stop working immediately once the new one is created. Continue?")) return;
+    if (!(await confirm({
+      title: 'Regenerate QR access card?',
+      message: "The current card will stop working immediately after the new card is created.",
+      confirmText: 'Regenerate card',
+      tone: 'warning'
+    }))) return;
     setRegenerating(userId);
     try {
       await userService.regenerateQR(userId);
@@ -143,7 +157,12 @@ const AdminQRCards = () => {
   };
 
   const handleDeleteCard = async (userId, cardId) => {
-    if (!window.confirm('Are you sure you want to permanently delete this QR access card? The user will no longer be able to sign in by scanning this card until a new one is issued. This action cannot be undone.')) return;
+    if (!(await confirm({
+      title: 'Delete QR access card?',
+      message: 'The user will not be able to sign in by scanning this card until a new one is issued. This action cannot be undone.',
+      confirmText: 'Delete card',
+      tone: 'destructive'
+    }))) return;
     try {
       await userService.deleteQRCard(userId, cardId);
       toast.success('Card deleted');
@@ -235,10 +254,15 @@ const AdminQRCards = () => {
     const uid = parseInt(createUserId);
     const user = users.find(u => u.id === uid);
     if (!user) return;
-    const msg = user.card
-      ? 'This user already has an active QR access card. Generating a new one will immediately deactivate the current card. Do you wish to continue?'
-      : `A new QR access card will be issued to ${user.first_name} ${user.last_name}, allowing them to sign in to the library. Continue?`;
-    if (!window.confirm(msg)) return;
+    const message = user.card
+      ? 'This user already has an active QR access card. Generating a new one will immediately deactivate the current card.'
+      : `A new QR access card will be issued to ${user.first_name} ${user.last_name}, allowing them to sign in to the library.`;
+    if (!(await confirm({
+      title: user.card ? 'Replace QR access card?' : 'Create QR access card?',
+      message,
+      confirmText: user.card ? 'Replace card' : 'Create card',
+      tone: 'warning'
+    }))) return;
     setGeneratingQR(uid);
     try {
       await userService.regenerateQR(uid);
@@ -273,9 +297,9 @@ const AdminQRCards = () => {
     const cardNum = user.card?.card_number || 'N/A';
     return `
       <div class="qr-card">
-        <img src="/hope-logo.png" style="height:40px;margin:0 auto 10px" />
-        <div class="card-header">Hope Haven School Library</div>
-        <div class="card-sub">Smart Library Access Card</div>
+        <img src={BRAND.logoPath} style="height:40px;margin:0 auto 10px" alt={BRAND.logoAlt} />
+        <div class="card-header">${BRAND.name}</div>
+        <div class="card-sub">${BRAND.description}</div>
         <img src="${imgSrc}" class="qr-img" />
         <div class="member-id">${user.customer_id}</div>
         <div class="member-name">${user.first_name} ${user.last_name}</div>
@@ -307,7 +331,7 @@ const AdminQRCards = () => {
       .card-header{font-size:16px;font-weight:bold;color:#1e293b}.card-sub{font-size:10px;color:#64748b;margin-bottom:10px}
       .qr-img{width:280px;height:280px;margin:8px 0}.member-id{font-family:monospace;font-size:16px;font-weight:bold;margin:6px 0 3px;color:#1e293b}
       .member-name{font-size:13px}.member-role{font-size:11px;color:#64748b}.card-number{font-size:10px;color:#64748b;margin-top:6px;font-family:monospace}</style></head><body>
-      <h2 style="text-align:center;margin:10px 0">Hope Haven School Library - QR Cards (${selectedUsers.length})</h2>${cards}</body></html>`;
+      <h2 style="text-align:center;margin:10px 0">${BRAND.name} - QR Cards (${selectedUsers.length})</h2>${cards}</body></html>`;
     const w = window.open('', '_blank');
     w.document.write(html);
     w.document.close();
@@ -317,7 +341,7 @@ const AdminQRCards = () => {
   const allSelected = users.filter(u => qrImages[u.id]).length > 0 && users.filter(u => qrImages[u.id]).every(u => selected[u.id]);
 
   const statCards = [
-    { label: 'Cards Issued', value: issuedCards, icon: '', tile: 'bg-green-50 border-green-200', text: 'text-[#2d6f2d]' },
+    { label: 'Cards Issued', value: issuedCards, icon: '', tile: 'bg-green-50 border-green-200', text: 'text-[#3f6115]' },
     { label: 'Active Cards', value: activeCards, icon: '', tile: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-600' },
     { label: 'Members with Cards', value: membersWithCards, icon: '', tile: 'bg-blue-50 border-blue-200', text: 'text-blue-600' },
     { label: 'No Card Yet', value: noCardCount, icon: '', tile: 'bg-amber-50 border-amber-200', text: 'text-amber-600' }
@@ -327,14 +351,14 @@ const AdminQRCards = () => {
     <AdminLayout>
       <div className="flex flex-wrap justify-between items-center mb-6 gap-3">
         <div>
-          <h1 className="text-3xl sm:text-4xl font-bold text-[#2d6f2d]">QR Cards</h1>
+          <h1 className="text-3xl sm:text-4xl font-bold text-[#3f6115]">QR Cards</h1>
           <p className="text-gray-500 text-base mt-1">Create, edit, delete, download and print library QR access cards</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {selectedIds.length > 0 && (
-            <button onClick={printAll} className="px-4 py-2.5 bg-[#2d6f2d] text-white rounded-lg text-sm font-semibold hover:bg-green-700 shadow transition flex items-center gap-2">               Print Selected ({selectedIds.length})</button>
+            <button onClick={printAll} className="px-4 py-2.5 bg-[#3f6115] text-white rounded-lg text-sm font-semibold hover:bg-green-700 shadow transition flex items-center gap-2">               Print Selected ({selectedIds.length})</button>
           )}
-          <button onClick={() => setShowCreateModal(true)} className="px-5 py-2.5 bg-[#2d6f2d] text-white rounded-lg hover:bg-green-700 shadow font-semibold transition">            + Create QR Card</button>
+          <button onClick={() => setShowCreateModal(true)} className="inline-flex items-center gap-1 px-5 py-2.5 bg-[#3f6115] text-white rounded-lg hover:bg-green-700 shadow font-semibold transition"><Plus className="h-4 w-4" aria-hidden="true" />Create QR Card</button>
         </div>
       </div>
 
@@ -343,7 +367,7 @@ const AdminQRCards = () => {
         {statCards.map((c) => (
           <div key={c.label} className="bg-white rounded-xl border border-gray-200 p-4 flex items-center gap-3 shadow-sm">
             <div>
-              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">{c.label}</p>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{c.label}</p>
               <p className={`text-2xl font-bold ${c.text}`}>{c.value}</p>
             </div>
           </div>
@@ -360,7 +384,7 @@ const AdminQRCards = () => {
                 {search ? `Results for "${search}"` : 'Every member card — searchable by member or card number'}
               </p>
             </div>
-            <span className="px-2.5 py-1 bg-white ring-1 ring-green-200 text-[#2d6f2d] rounded-full text-xs font-semibold">{filteredUsers.length} members</span>
+            <span className="px-2.5 py-1 bg-white ring-1 ring-green-200 text-[#3f6115] rounded-full text-xs font-semibold">{filteredUsers.length} members</span>
           </div>
         </div>
 
@@ -423,10 +447,10 @@ const AdminQRCards = () => {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {loading ? (
-                <tr><td colSpan="6" className="text-center py-12 text-gray-400">Loading cards...</td></tr>
+                <tr><td colSpan="6" className="text-center py-12 text-gray-500">Loading cards...</td></tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="text-center py-12 text-gray-400">
+                  <td colSpan="6" className="text-center py-12 text-gray-500">
                     {search || roleFilter || statusFilter ? 'No cards match your search.' : 'No members found yet.'}
                   </td>
                 </tr>
@@ -450,7 +474,7 @@ const AdminQRCards = () => {
                           <UserAvatar user={u} size="sm" />
                           <div>
                             <div className="font-medium">{u.first_name} {u.last_name}</div>
-                            <div className="text-xs text-gray-400 font-mono">{u.customer_id}</div>
+                            <div className="text-xs text-gray-500 font-mono">{u.customer_id}</div>
                           </div>
                         </div>
                       </td>
@@ -464,19 +488,19 @@ const AdminQRCards = () => {
                             </div>
                           </div>
                         ) : (
-                          <div className="w-14 h-14 bg-gray-100 rounded-lg border flex items-center justify-center text-gray-400 text-[10px]">No QR</div>
+                          <div className="w-14 h-14 bg-gray-100 rounded-lg border flex items-center justify-center text-gray-500 text-2xs">No QR</div>
                         )}
                       </td>
                       <td className="px-4 py-3"><span className={roleBadge(u.role)}>{u.role}</span></td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-600">
+                          <span className="px-2 py-0.5 rounded-full text-2xs font-semibold bg-gray-100 text-gray-600">
                             {u.allCards?.length || 0} card{(u.allCards?.length || 0) === 1 ? '' : 's'}
                           </span>
                           {u.allCards?.length > 0 && (
                             <button
                               onClick={() => setExpandedUser(expandedUser === u.id ? null : u.id)}
-                              className="text-[11px] font-medium text-[#2d6f2d] hover:underline"
+                              className="text-xs font-medium text-[#3f6115] hover:underline"
                             >
                               {expandedUser === u.id ? 'Hide' : 'View all'}
                             </button>
@@ -544,7 +568,7 @@ const AdminQRCards = () => {
                           <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                             <div className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-blue-50 to-indigo-50/60 border-b border-blue-100">
                               <h4 className="text-sm font-bold text-gray-800">All cards — {u.first_name} {u.last_name}</h4>
-                              <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white ring-1 ring-blue-200 text-blue-700">{u.allCards?.length || 0} cards</span>
+                              <span className="ml-auto px-2 py-0.5 rounded-full text-2xs font-semibold bg-white ring-1 ring-blue-200 text-blue-700">{u.allCards?.length || 0} cards</span>
                             </div>
                             <div className="table-wrap">
                               <table className="w-full text-sm">
@@ -615,7 +639,7 @@ const AdminQRCards = () => {
           <button
             onClick={handleCreateForUser}
             disabled={!createUserId || generatingQR}
-            className="px-4 py-2 bg-[#2d6f2d] text-white rounded-lg text-sm font-semibold hover:bg-green-700 disabled:opacity-50 transition"
+            className="px-4 py-2 bg-[#3f6115] text-white rounded-lg text-sm font-semibold hover:bg-green-700 disabled:opacity-50 transition"
           >
             {generatingQR ? 'Creating...' : ' Create QR Card'}
           </button>
@@ -670,7 +694,10 @@ const AdminQRCards = () => {
           {editForm.role === 'STUDENT' && (
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1">Class / Grade</label>
-              <input value={editForm.class_name || ''} onChange={(e) => setEditForm({ ...editForm, class_name: e.target.value })} placeholder="e.g. S1" className={inputCls} />
+              <select value={editForm.class_name || ''} onChange={(e) => setEditForm({ ...editForm, class_name: e.target.value })} className={inputCls}>
+                <option value="">No class / grade</option>
+                {['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6'].map((level) => <option key={level} value={level}>{level}</option>)}
+              </select>
             </div>
           )}
           <div className="pt-2 border-t border-gray-100">
@@ -699,7 +726,7 @@ const AdminQRCards = () => {
             <button
               onClick={() => editInfo && handleUpdateCard(editInfo.userId, editInfo.cardId)}
               disabled={savingEdit}
-              className="px-4 py-2 bg-[#2d6f2d] text-white rounded-lg text-sm font-semibold hover:bg-green-700 disabled:opacity-50 transition"
+              className="px-4 py-2 bg-[#3f6115] text-white rounded-lg text-sm font-semibold hover:bg-green-700 disabled:opacity-50 transition"
             >
               {savingEdit ? 'Saving...' : ' Save Changes'}
             </button>

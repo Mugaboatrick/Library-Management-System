@@ -2,22 +2,27 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { connectSocket } from '../../services/socket';
 import { useAuth } from '../../context/AuthContext';
-import { toast } from 'react-toastify';
-import { borrowService, notificationService } from '../../services';
+import { notifications as toast } from '../../utils/notifications';
+import { notificationService } from '../../services';
+import { formatCurrency } from '../../utils/currency';
 import Sidebar from './Sidebar';
 import BackButton from '../common/BackButton';
+import UserAvatar from '../common/UserAvatar';
+import AIAssistant from '../AIAssistant';
+import { useInsideLayoutSlot } from './layoutSlot';
+import { Bell, ChevronDown, LogOut, Menu, Settings, UserRound, X } from 'lucide-react';
 
-const AdminLayout = ({ children }) => {
-  const { user, logout } = useAuth();
+const AdminLayoutFrame = ({ children }) => {
+  const { user } = useAuth();
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState([]);
   const [notifs, setNotifs] = useState([]);
   const [unread, setUnread] = useState(0);
-  const [pendingRequests, setPendingRequests] = useState([]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
-  const [processingId, setProcessingId] = useState(null);
+  const [profileOpen, setProfileOpen] = useState(false);
   const bellRef = useRef(null);
+  const profileRef = useRef(null);
 
   const timeAgo = (dateStr) => {
     const diff = (Date.now() - new Date(dateStr).getTime()) / 1000;
@@ -32,43 +37,28 @@ const AdminLayout = ({ children }) => {
     if (!user) return;
     try {
       const res = await notificationService.mine();
-      setNotifs(res.data.data || []);
-      setUnread(res.data.unread || 0);
+      const visibleNotifs = (res.data.data || []).filter((item) => item.type !== 'BORROW_REQUEST');
+      setNotifs(visibleNotifs);
+      setUnread(visibleNotifs.filter((item) => !item.is_read).length);
     } catch (err) {
       // ignore — notification load failures should not disrupt the app
     }
   }, [user]);
 
-  const loadPendingRequests = useCallback(async () => {
-    if (!user) return;
-    try {
-      const res = await borrowService.list({ status: 'REQUESTED', limit: 25 });
-      setPendingRequests(res.data?.data || []);
-    } catch (err) {
-      // ignore request load failures so the UI keeps working
-    }
-  }, [user]);
-
   useEffect(() => {
-    loadPendingRequests();
     loadNotifs();
-  }, [loadNotifs, loadPendingRequests]);
+  }, [loadNotifs]);
 
-  // The bell used to refresh only on mount and on a socket event, so a request
-  // made while the tab was backgrounded (the browser suspends timers and the
-  // event is missed) stayed invisible until a manual reload. Poll as well.
   useEffect(() => {
     if (!user) return;
     const id = setInterval(() => {
       // Skip polling while the tab is hidden; refresh immediately when it
       // becomes visible again instead.
       if (typeof document !== 'undefined' && document.hidden) return;
-      loadPendingRequests();
       loadNotifs();
     }, 20000);
     const onVisible = () => {
       if (!document.hidden) {
-        loadPendingRequests();
         loadNotifs();
       }
     };
@@ -77,7 +67,7 @@ const AdminLayout = ({ children }) => {
       clearInterval(id);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [user, loadPendingRequests, loadNotifs]);
+  }, [user, loadNotifs]);
 
   useEffect(() => {
     if (!user) return;
@@ -87,7 +77,6 @@ const AdminLayout = ({ children }) => {
 
     socket.off('book_borrowed');
     socket.off('book_returned');
-    socket.off('book_requested');
     socket.off('borrow_approved');
     socket.off('borrow_rejected');
     socket.off('new_message');
@@ -99,20 +88,32 @@ const AdminLayout = ({ children }) => {
       setUnread(u => u + 1);
     });
 
-    socket.on('book_requested', (data) => {
-      const msg = `⏳ ${data.user_name} requested ${data.copy} (${data.title})`;
-      setNotifications(prev => [{ id: Date.now(), text: msg, type: 'requested' }, ...prev].slice(0, 10));
-      toast.info(`Request: ${data.user_name}  ${data.title}`);
-      loadPendingRequests();
-      loadNotifs();
-    });
-
     socket.on('book_returned', (data) => {
-      const fineText = data.fine > 0 ? ` +${data.fine} RWF fine` : '';
-      const condText = data.condition && data.condition !== 'GOOD' ? ` (${data.condition})` : '';
-      const msg = ` ${data.copy} returned${condText}${fineText}`;
+      // A late-return fine and a damage compensation are separate charges, so
+      // they are named separately here rather than collapsed into one "fine".
+      const CONDITION_NAMES = {
+        GOOD: 'good condition',
+        DAMAGED: 'damaged',
+        LOST: 'lost'
+      };
+      const overdue = Number(data.overdue_fine || 0);
+      const compensation = Number(data.compensation || 0);
+      const condName = CONDITION_NAMES[data.condition];
+
+      const parts = [];
+      if (overdue > 0) parts.push(`${formatCurrency(overdue, 'RWF')} late-return fine`);
+      if (compensation > 0) {
+        parts.push(
+          data.payment_required
+            ? `${formatCurrency(compensation, data.currency_code || 'RWF')} payment required (${condName || data.condition})`
+            : `${formatCurrency(compensation, data.currency_code || 'RWF')} damage charge`
+        );
+      }
+      const detail = parts.length ? ` — ${parts.join(' + ')}` : '';
+
+      const msg = ` ${data.copy} returned${condName && data.condition !== 'GOOD' ? ` (${condName})` : ''}${detail}`;
       setNotifications(prev => [{ id: Date.now(), text: msg, type: 'returned' }, ...prev].slice(0, 10));
-      toast.info(`Return: ${data.copy}${fineText}`);
+      toast.info(`Return: ${data.copy}${detail}`, { autoClose: data.payment_required ? 10000 : 5000 });
       setUnread(u => u + 1);
     });
 
@@ -120,7 +121,6 @@ const AdminLayout = ({ children }) => {
       const msg = ` Approved: ${data.customer}  ${data.copy}`;
       setNotifications(prev => [{ id: Date.now(), text: msg, type: 'approved' }, ...prev].slice(0, 10));
       toast.success(`Approved: ${data.copy} issued to ${data.customer}`);
-      loadPendingRequests();
       loadNotifs();
     });
 
@@ -128,7 +128,6 @@ const AdminLayout = ({ children }) => {
       const msg = ` Rejected: ${data.customer}  ${data.copy}`;
       setNotifications(prev => [{ id: Date.now(), text: msg, type: 'rejected' }, ...prev].slice(0, 10));
       toast.warning(`Rejected: ${data.copy} not issued to ${data.customer}`);
-      loadPendingRequests();
       loadNotifs();
     });
 
@@ -140,7 +139,6 @@ const AdminLayout = ({ children }) => {
     return () => {
       socket.off('book_borrowed');
       socket.off('book_returned');
-      socket.off('book_requested');
       socket.off('borrow_approved');
       socket.off('borrow_rejected');
       socket.off('new_message');
@@ -148,12 +146,15 @@ const AdminLayout = ({ children }) => {
       // Only logout() disconnects it.
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, loadPendingRequests, loadNotifs]);
+  }, [user, loadNotifs]);
 
   useEffect(() => {
     const onDocClick = (event) => {
       if (bellRef.current && !bellRef.current.contains(event.target)) {
         setBellOpen(false);
+      }
+      if (profileRef.current && !profileRef.current.contains(event.target)) {
+        setProfileOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -182,49 +183,8 @@ const AdminLayout = ({ children }) => {
     }
   };
 
-  const handleApprove = async (id) => {
-    setProcessingId(id);
-    try {
-      const res = await borrowService.approve(id);
-      toast.success(res.data.message);
-      setPendingRequests(prev => prev.filter(item => item.id !== id));
-      // Keep the bell open so the librarian can work through a whole queue
-      // without reopening it for every request, and refresh the badge so the
-      // handled request stops being counted as unread.
-      loadNotifs();
-      loadPendingRequests();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to approve request');
-    } finally {
-      setProcessingId(null);
-    }
-  };
-
-  const handleReject = async (id) => {
-    setProcessingId(id);
-    try {
-      const res = await borrowService.reject(id);
-      toast.success(res.data.message);
-      setPendingRequests(prev => prev.filter(item => item.id !== id));
-      loadNotifs();
-      loadPendingRequests();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to reject request');
-    } finally {
-      setProcessingId(null);
-    }
-  };
-
   return (
-    <div
-      className="flex min-h-screen"
-      style={{
-        background: '#ffffff',
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundAttachment: 'fixed'
-      }}
-    >
+    <div className="flex min-h-screen bg-white dark:bg-slate-950">
       {/* Sidebar */}
       <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
@@ -240,21 +200,26 @@ const AdminLayout = ({ children }) => {
           className="fixed top-3 left-3 z-50 lg:hidden w-10 h-10 rounded-lg bg-white/90 backdrop-blur shadow flex items-center justify-center text-gray-700 hover:bg-white transition"
           aria-label="Toggle sidebar"
         >
-          <span className="text-xl">{sidebarOpen ? '✕' : '☰'}</span>
+          {sidebarOpen
+            ? <X className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />
+            : <Menu className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />}
         </button>
 
-        <div className="flex justify-end px-4 pt-3 sm:px-6 lg:px-8">
+        {/* Sticky top bar: notification and profile controls stay visible while
+            the page scrolls. It remains in normal flow, so the content below is
+            never hidden behind it. */}
+        <div className="sticky top-0 z-30 flex justify-end bg-white px-4 pt-3 sm:px-6 lg:px-8">
           <div className="relative" ref={bellRef}>
             <button
               type="button"
               onClick={() => setBellOpen(prev => !prev)}
               className="relative flex items-center justify-center h-11 w-11 rounded-xl bg-gray-100 text-gray-700 shadow hover:bg-gray-200 transition"
-              aria-label="Borrow request notifications"
+              aria-label="Notifications"
             >
-              <span className="text-xl">🔔</span>
-              {(pendingRequests.length > 0 || unread > 0) && (
-                <span className="absolute -top-1 -right-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
-                  {(pendingRequests.length + unread) > 9 ? '9+' : (pendingRequests.length + unread)}
+              <Bell className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />
+              {unread > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1 text-2xs font-bold text-white">
+                  {unread > 9 ? '9+' : unread}
                 </span>
               )}
             </button>
@@ -263,123 +228,120 @@ const AdminLayout = ({ children }) => {
               <div className="absolute right-0 top-12 z-50 w-[360px] max-w-[88vw] overflow-hidden rounded-xl border border-gray-200 bg-white shadow-2xl">
                 <div className="flex items-center justify-between border-b border-gray-100 bg-[#f9fbf8] px-4 py-3">
                   <div>
-                    <p className="text-sm font-bold text-gray-800">Borrow requests</p>
-                    <p className="text-[11px] text-gray-500">Pending approvals from members</p>
+                    <p className="text-sm font-bold text-gray-800">Notifications</p>
+                    {unread > 0 && (
+                      <button onClick={handleMarkAllNotifsRead} className="mt-1 text-xs font-medium text-[#3f6115] hover:underline">
+                        Mark all as read
+                      </button>
+                    )}
                   </div>
-                  {notifications.length > 0 && (
-                    <button onClick={clearNotifications} className="text-[11px] font-medium text-[#2d6f2d] hover:underline">Clear</button>
+                  {location.pathname !== '/admin' && notifications.length > 0 && (
+                    <button onClick={clearNotifications} className="text-xs font-medium text-[#3f6115] hover:underline">Clear</button>
                   )}
                 </div>
 
                 <div className="max-h-[420px] overflow-y-auto">
-                  {pendingRequests.length === 0 ? (
-                    <div className="px-4 py-6 text-center text-sm text-gray-500">No borrow requests pending.</div>
+                  {notifs.length === 0 ? (
+                    <div className="px-4 py-6 text-center text-sm text-gray-500">No notifications.</div>
                   ) : (
-                    pendingRequests.map((req) => (
-                      <div key={req.id} className="border-b border-gray-100 px-4 py-3">
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p className="text-sm font-semibold text-gray-800">
-                              {req.first_name || 'User'} {req.last_name || ''}
-                            </p>
-                            <p className="text-[11px] text-gray-500">{req.customer_id} • {req.role}</p>
-                          </div>
-                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Pending</span>
-                        </div>
-
-                        <p className="mt-2 text-sm text-gray-700">
-                          Requested: <span className="font-medium">{req.title}</span>
-                        </p>
-                        <p className="text-[11px] text-gray-500">Copy: {req.copy_code} • {new Date(req.borrow_date).toLocaleString()}</p>
-
-                        <div className="mt-3 flex gap-2">
-                          <button
-                            onClick={() => handleApprove(req.id)}
-                            disabled={processingId === req.id}
-                            className="flex-1 rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-green-700 disabled:opacity-60"
-                          >
-                            {processingId === req.id ? 'Approving...' : 'Approve'}
-                          </button>
-                          <button
-                            onClick={() => handleReject(req.id)}
-                            disabled={processingId === req.id}
-                            className="flex-1 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-60"
-                          >
-                            {processingId === req.id ? 'Rejecting...' : 'Reject'}
-                          </button>
-                        </div>
-                      </div>
+                    notifs.map((n) => (
+                      <button
+                        key={n.id}
+                        onClick={() => handleMarkNotifRead(n.id)}
+                        className={`w-full border-b border-gray-100 px-4 py-3 text-left hover:bg-gray-50 ${n.is_read ? '' : 'bg-blue-50'}`}
+                      >
+                        <p className="text-sm font-semibold text-gray-800">{n.title}</p>
+                        <p className="mt-1 text-xs text-gray-600">{n.message}</p>
+                        <p className="mt-1 text-2xs text-gray-500">{timeAgo(n.created_at)}</p>
+                      </button>
                     ))
                   )}
                 </div>
-
-                {notifs.length > 0 && (
-                  <>
-                    <div className="flex items-center justify-between border-t border-gray-100 bg-[#f9fbf8] px-4 py-3">
-                      <p className="text-sm font-bold text-gray-800">Notifications</p>
-                      {unread > 0 && (
-                        <button onClick={handleMarkAllNotifsRead} className="text-[11px] font-medium text-[#2d6f2d] hover:underline">
-                          Mark all as read
-                        </button>
-                      )}
-                    </div>
-                    <div className="max-h-[300px] overflow-y-auto">
-                      {notifs.map((n) => (
-                        <button
-                          key={n.id}
-                          onClick={() => handleMarkNotifRead(n.id)}
-                          className={`w-full text-left px-4 py-3 border-b border-gray-50 hover:bg-gray-50 transition ${n.is_read ? '' : 'bg-blue-50'}`}
-                        >
-                          <p className="text-sm font-medium flex items-center gap-2">
-                            {!n.is_read && <span className="w-2 h-2 rounded-full bg-primary-600"></span>}
-                            {n.title}
-                          </p>
-                          <p className="text-xs text-gray-600 mt-0.5 line-clamp-3">{n.message}</p>
-                          <p className="text-[10px] text-gray-400 mt-1">{timeAgo(n.created_at)}</p>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
               </div>
             )}
           </div>
 
-          {/* Logout */}
-          <button
-            type="button"
-            onClick={() => { logout(); navigate('/'); }}
-            title="Logout"
-            className="ml-3 inline-flex items-center gap-2 h-11 px-4 rounded-xl bg-white text-red-600 border border-red-200 shadow-sm font-semibold text-sm hover:bg-red-50 hover:border-red-300 transition"
-          >
-            <span className="hidden sm:inline">Logout</span>
-          </button>
+          {/* Profile menu — the navbar carries no Logout; signing out lives in
+              Settings → Session only. */}
+          <div className="relative ml-3" ref={profileRef}>
+            <button
+              type="button"
+              onClick={() => setProfileOpen((v) => !v)}
+              className="flex items-center gap-2.5 h-11 pl-1.5 pr-3 rounded-xl bg-white border border-gray-200 shadow-sm hover:bg-gray-50 transition"
+              aria-label="Account menu"
+            >
+              <UserAvatar user={user} size="sm" className="!w-8 !h-8 !text-xs" />
+              <span className="hidden sm:block text-left">
+                <span className="block text-xs font-semibold text-gray-800 leading-tight">{user?.first_name} {user?.last_name}</span>
+                <span className="block text-2xs text-gray-500 leading-tight">{user?.role ? user.role.charAt(0) + user.role.slice(1).toLowerCase() : ''}</span>
+              </span>
+              <ChevronDown className="h-4 w-4 text-gray-500" strokeWidth={1.9} aria-hidden="true" />
+            </button>
+            {profileOpen && (
+              <div className="absolute right-0 top-12 z-50 w-52 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-2xl py-1">
+                <div className="px-4 py-2.5 border-b border-gray-100">
+                  <p className="text-xs font-semibold text-gray-800 truncate">{user?.first_name} {user?.last_name}</p>
+                  <p className="text-2xs text-gray-500 truncate">{user?.email || user?.customer_id}</p>
+                </div>
+                {[
+                  { icon: UserRound, label: 'My Profile', to: '/settings' },
+                  { icon: Settings, label: 'Account Settings', to: '/settings?section=account' },
+                  { icon: LogOut, label: 'Session', to: '/settings?section=session' }
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => { setProfileOpen(false); navigate(item.to); }}
+                    className="w-full flex items-center gap-2.5 px-4 py-2.5 text-left text-sm text-gray-700 hover:bg-gray-50 transition"
+                  >
+                    <item.icon className="h-4 w-4 text-gray-500" strokeWidth={1.9} aria-hidden="true" />
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Real-time notification bar */}
         {notifications.length > 0 && (
-          <div className="bg-[#3d8f3a] border-b border-[#2d6f2d] px-6 py-2 flex items-center justify-between">
+          <div className="bg-[#74a831] border-b border-[#3f6115] px-6 py-2 flex items-center justify-between">
             <div className="flex items-center gap-2 overflow-x-auto flex-1">
               {notifications.map((n) => (
-                <span key={n.id} className="text-xs px-2 py-1 rounded-full whitespace-nowrap bg-[#ffffff] text-[#2d6f2d] font-medium">
+                <span key={n.id} className="text-xs px-2 py-1 rounded-full whitespace-nowrap bg-[#ffffff] text-[#3f6115] font-medium">
                   {n.text}
                 </span>
               ))}
             </div>
-            <button onClick={clearNotifications} className="text-xs text-white hover:text-[#eaf7e1] ml-3 font-medium">Clear</button>
+            <button onClick={clearNotifications} className="text-xs text-white hover:text-[#f6fbe7] ml-3 font-medium">Clear</button>
           </div>
         )}
         <main className="flex-1 p-2 sm:p-3 lg:p-4 min-w-0">
           <div className="w-full max-w-none">
-            <div className="mb-2 flex justify-start">
-              <BackButton />
-            </div>
+            {location.pathname !== '/admin/books' && location.pathname !== '/admin' && (
+              <div className="mb-2 flex justify-start">
+                <BackButton />
+              </div>
+            )}
             {children}
           </div>
         </main>
+
+        <AIAssistant showLauncher={location.pathname !== '/admin'} />
       </div>
     </div>
   );
 };
 
+// The route-level shell mounts the frame exactly once. Pages keep rendering
+// <AdminLayout> for their own markup, but inside the shell that wrapper only
+// forwards its children so the sidebar, top bar and socket listeners survive
+// every navigation.
+const AdminLayout = ({ children }) => {
+  const insideShell = useInsideLayoutSlot();
+  if (insideShell) return children;
+  return <AdminLayoutFrame>{children}</AdminLayoutFrame>;
+};
+
+export { AdminLayoutFrame };
 export default AdminLayout;

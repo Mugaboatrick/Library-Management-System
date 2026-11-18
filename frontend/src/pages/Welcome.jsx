@@ -4,14 +4,15 @@ import { useAuth } from '../context/AuthContext';
 import { reportService } from '../services';
 import UserAvatar from '../components/common/UserAvatar';
 import BackButton from '../components/common/BackButton';
+import { getRoleHomePath } from '../utils/userRoles';
+import { BRAND } from '../config/branding';
 
 const Welcome = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [stats, setStats] = useState(null);
 
-  const isLibrarian = user?.role === 'LIBRARIAN';
-  const home = isLibrarian ? '/admin' : '/dashboard';
+  const home = getRoleHomePath(user?.role, user?.is_admin);
 
   useEffect(() => {
     reportService
@@ -65,15 +66,15 @@ const Welcome = () => {
           <div className="flex items-center gap-3">
             <BackButton />
             <Link to={home} className="flex items-center gap-3">
-              <img src="/hope-logo.png" alt="Hope Haven School Library" className="w-10 h-10 object-contain animate-bounce-soft" />
-              <span className="font-bold text-xl tracking-tight text-[#2d6f2d]">Hope Haven School Library</span>
+              <img src={BRAND.logoPath} alt={BRAND.logoAlt} className="w-10 h-10 object-contain animate-bounce-soft" />
+              <span className="font-bold text-xl tracking-tight text-[#3f6115]">{BRAND.name}</span>
             </Link>
           </div>
           <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600">
-            <a href="#about" className="hover:text-[#2d6f2d] transition">About</a>
-            <a href="#stats" className="hover:text-[#2d6f2d] transition">Our Numbers</a>
-            <a href="#tour" className="hover:text-[#2d6f2d] transition">How it Works</a>
-            <a href="#mission" className="hover:text-[#2d6f2d] transition">Mission</a>
+            <a href="#about" className="hover:text-[#3f6115] transition">About</a>
+            <a href="#stats" className="hover:text-[#3f6115] transition">Our Numbers</a>
+            <a href="#tour" className="hover:text-[#3f6115] transition">How it Works</a>
+            <a href="#mission" className="hover:text-[#3f6115] transition">Mission</a>
           </nav>
           <div className="flex items-center gap-3">
             <Link to={home} className="hidden sm:block text-sm font-semibold text-slate-500 hover:text-slate-800 transition">
@@ -81,7 +82,7 @@ const Welcome = () => {
             </Link>
             <button
               onClick={() => navigate(home)}
-              className="px-5 py-2.5 rounded-full font-semibold text-sm text-white bg-[#3f9d3f] hover:bg-[#2d6f2d] transition shadow-md card-hover animate-pop-in"
+              className="px-5 py-2.5 rounded-full font-semibold text-sm text-white bg-[#8DC640] hover:bg-[#3f6115] transition shadow-md card-hover animate-pop-in"
             >
               Continue 
             </button>
@@ -90,27 +91,27 @@ const Welcome = () => {
       </header>
 
       {/* ===== Hero ===== */}
-      <section className="relative overflow-hidden bg-[#3f9d3f] text-white">
+      <section className="relative overflow-hidden bg-[#8DC640] text-white">
         <div className="absolute inset-0 pointer-events-none">
           <div className="absolute -top-20 -right-20 w-96 h-96 rounded-full bg-white/10 animate-blob"></div>
-          <div className="absolute -bottom-24 -left-16 w-80 h-80 rounded-full bg-[#eaf7e1]/10 animate-blob-slow"></div>
+          <div className="absolute -bottom-24 -left-16 w-80 h-80 rounded-full bg-[#f6fbe7]/10 animate-blob-slow"></div>
         </div>
         <div className="relative max-w-5xl mx-auto px-6 py-20 sm:py-28 text-center animate-pop-in">
-          <span className="inline-block rounded-full bg-[#eaf7e1] px-4 py-1.5 text-xs font-medium text-[#2d6f2d] mb-6 animate-bounce-soft">
+          <span className="inline-block rounded-full bg-[#f6fbe7] px-4 py-1.5 text-xs font-medium text-[#3f6115] mb-6 animate-bounce-soft">
              Welcome, {user?.first_name} {user?.last_name} 
           </span>
           <h1 className="text-4xl sm:text-6xl font-serif font-bold leading-tight text-white">
             Every book begins your
             <span className="block text-white">next adventure.</span>
           </h1>
-          <p className="mt-6 max-w-2xl mx-auto text-lg text-[#eaf7e1]">
-            Welcome to Hope Haven School Library. Explore thousands of books, read
+          <p className="mt-6 max-w-2xl mx-auto text-lg text-[#f6fbe7]">
+            Welcome to {BRAND.name}. Explore thousands of books, read
             e-books anywhere and borrow with your personal QR card — all in one place.
           </p>
           <div className="mt-10 flex flex-col sm:flex-row justify-center gap-4">
             <button
               onClick={() => navigate(home)}
-              className="btn-hero px-8 py-3.5 rounded-full font-bold bg-white text-[#2d6f2d] hover:bg-[#eaf7e1] transition shadow-2xl animate-fade-up"
+              className="btn-hero px-8 py-3.5 rounded-full font-bold bg-white text-[#3f6115] hover:bg-[#f6fbe7] transition shadow-2xl animate-fade-up"
               style={{ animationDelay: '150ms' }}
             >
               Continue to our Dashboard 
@@ -131,7 +132,7 @@ const Welcome = () => {
         <div className="glass-card rounded-3xl border border-slate-100 shadow-xl p-8 grid grid-cols-2 lg:grid-cols-4 gap-8">
           {statsItems.map((s, i) => (
             <div key={s.label} className={`text-center stagger-children`} style={{ animationDelay: `${i * 80}ms` }}>
-              <div className="text-4xl font-extrabold text-[#2d6f2d] font-serif">{s.value}</div>
+              <div className="text-4xl font-extrabold text-[#3f6115] font-serif">{s.value}</div>
               <div className="mt-1 text-xs text-slate-500 uppercase tracking-wide">{s.label}</div>
             </div>
           ))}
@@ -141,7 +142,7 @@ const Welcome = () => {
       {/* ===== About (program-style cards) ===== */}
       <section id="about" className="max-w-6xl mx-auto px-6 py-20">
         <h2 className="text-3xl sm:text-4xl font-serif font-bold text-center">
-          Everything your library needs<span className="text-[#2d6f2d]">.</span>
+          Everything your library needs<span className="text-[#3f6115]">.</span>
         </h2>
         <p className="text-slate-500 text-center mt-3 max-w-2xl mx-auto">
           A complete reading experience for students, teachers and guests — made simple.
@@ -149,7 +150,7 @@ const Welcome = () => {
         <div className="grid md:grid-cols-3 gap-6 mt-12 stagger-children">
           {programs.map((p) => (
             <div key={p.title} className="rounded-3xl bg-slate-50 p-8 card-hover">
-              <h3 className="mt-5 font-extrabold text-sm tracking-widest text-[#2d6f2d]">{p.title}</h3>
+              <h3 className="mt-5 font-extrabold text-sm tracking-widest text-[#3f6115]">{p.title}</h3>
               <p className="mt-3 text-sm text-slate-600 leading-relaxed">{p.desc}</p>
             </div>
           ))}
@@ -164,12 +165,12 @@ const Welcome = () => {
           <div className="mt-12 space-y-6 stagger-children">
             {tour.map((t, i) => (
               <div key={t} className="flex items-start gap-6">
-                <div className="w-12 h-12 shrink-0 rounded-full bg-[#3f9d3f] text-white font-bold flex items-center justify-center animate-pop-in">
+                <div className="w-12 h-12 shrink-0 rounded-full bg-[#8DC640] text-white font-bold flex items-center justify-center animate-pop-in">
                   {i + 1}
                 </div>
                 <div className="flex-1 border-b border-slate-200 pb-6">
                   <p className="text-lg text-slate-700">{t}</p>
-                  <div className="mt-2 h-1.5 rounded-full bg-[#3f9d3f]" style={{ width: `${(i + 1) * 25}%` }}></div>
+                  <div className="mt-2 h-1.5 rounded-full bg-[#8DC640]" style={{ width: `${(i + 1) * 25}%` }}></div>
                 </div>
               </div>
             ))}
@@ -180,7 +181,7 @@ const Welcome = () => {
       {/* ===== Mission ===== */}
       <section id="mission" className="max-w-4xl mx-auto px-6 py-20 text-center">
         <div className="w-20 h-20 mx-auto mb-6 overflow-hidden animate-bounce-soft">
-          <img src="/hope-logo.png" alt="Hope Haven School Library" className="w-full h-full object-contain" />
+          <img src={BRAND.logoPath} alt={BRAND.logoAlt} className="w-full h-full object-contain" />
         </div>
         <h2 className="text-3xl font-serif font-bold">Our Mission</h2>
         <p className="mt-6 text-xl leading-relaxed text-slate-600 animate-fade-up">
@@ -190,7 +191,7 @@ const Welcome = () => {
         </p>
         <button
           onClick={() => navigate(home)}
-          className="mt-10 px-8 py-3.5 rounded-full font-bold text-white bg-[#3f9d3f] hover:bg-[#2d6f2d] transition shadow-md"
+          className="mt-10 px-8 py-3.5 rounded-full font-bold text-white bg-[#8DC640] hover:bg-[#3f6115] transition shadow-md"
         >
           Continue to our Dashboard 
         </button>
@@ -202,9 +203,9 @@ const Welcome = () => {
           <UserAvatar user={user} size="sm" />
           <div className="text-left leading-tight">
             <p className="text-sm font-bold text-slate-800">{user?.first_name} {user?.last_name}</p>
-            <p className="text-[11px] text-slate-500">{user?.role ? user.role.charAt(0) + user.role.slice(1).toLowerCase() : ''} • {user?.customer_id}</p>
+            <p className="text-xs text-slate-500">{user?.role ? user.role.charAt(0) + user.role.slice(1).toLowerCase() : ''} • {user?.customer_id}</p>
           </div>
-          <button onClick={handleLogout} className="ml-2 px-4 py-1.5 rounded-full text-sm font-semibold text-[#2d6f2d] hover:bg-[#eaf7e1] transition">
+          <button onClick={handleLogout} className="ml-2 px-4 py-1.5 rounded-full text-sm font-semibold text-[#3f6115] hover:bg-[#f6fbe7] transition">
             Log Out
           </button>
         </div>
@@ -214,11 +215,11 @@ const Welcome = () => {
       <footer className="bg-slate-900 text-slate-300 py-10">
         <div className="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="flex items-center gap-3">
-            <img src="/hope-logo.png" alt="Hope Haven School Library" className="w-8 h-8 object-contain rounded-full bg-white/10" />
-            <span className="font-bold text-white">Hope Haven School Library</span>
+            <img src={BRAND.logoPath} alt={BRAND.logoAlt} className="w-8 h-8 object-contain rounded-full bg-white/10" />
+            <span className="font-bold text-white">{BRAND.name}</span>
           </div>
-          <p className="text-xs text-slate-400 text-center">
-            Hope Haven School Library Management System • {new Date().getFullYear()}
+          <p className="text-xs text-slate-500 text-center">
+            {BRAND.description} · {BRAND.tagline} • {new Date().getFullYear()}
           </p>
         </div>
       </footer>

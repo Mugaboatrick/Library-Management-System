@@ -1,10 +1,10 @@
-// Password policy: minimum length only (kept simple so accounts are easy to create).
-const STRONG_PASSWORD_RE = /.{4,}/;
+// Password policy: minimum length only.
+const STRONG_PASSWORD_RE = /.{8,}/;
 
 // Returns an error message string when the password is invalid, or null when valid.
 function passwordStrengthError(password) {
-  if (!password || password.length < 4) {
-    return 'Password must be at least 4 characters';
+  if (!password || password.length < 8) {
+    return 'Password must be at least 8 characters';
   }
   return null;
 }

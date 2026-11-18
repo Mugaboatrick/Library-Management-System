@@ -1,20 +1,22 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
 import 'react-pdf/dist/esm/Page/TextLayer.css';
 import { ebookService } from '../services';
 import offlineCache from '../services/offlineCache';
-import { authStorage } from '../services/authStorage';
 import { useAuth } from '../context/AuthContext';
-import { toast } from 'react-toastify';
+import { getRoleHomePath } from '../utils/userRoles';
+import { notifications as toast } from '../utils/notifications';
 import { accessModeBadge } from '../utils/ebookAccess';
+import { BookmarkPlus, ChevronLeft, ChevronRight, Minus, Plus, X } from 'lucide-react';
 
 pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 
 const EReader = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { user } = useAuth();
   const [numPages, setNumPages] = useState(0);
   const [pageNumber, setPageNumber] = useState(1);
@@ -57,15 +59,21 @@ const EReader = () => {
   const loadBook = async () => {
     setLoading(true);
     try {
-      const token = authStorage.getToken();
-
       // Prefer the locally downloaded copy (works offline, and for borrowed books)
       const cached = await offlineCache.get(parseInt(id));
       if (cached) {
         setFileUrl(URL.createObjectURL(cached.blob));
         setIsOfflineCopy(true);
       } else {
-        const url = `${ebookService.read(id)}?token=${token}`;
+        // Reading online requires a short-lived read session token issued from
+        // the My E-books page; without it the server refuses the content.
+        const rt = searchParams.get('rt');
+        if (!rt) {
+          toast.error('Reading must be started from the My E-books page.');
+          navigate('/reader', { replace: true });
+          return;
+        }
+        const url = ebookService.read(id, rt);
         setFileUrl(url);
         setIsOfflineCopy(false);
       }
@@ -171,7 +179,7 @@ const EReader = () => {
   };
 
   const handleBack = () => {
-    const homeRoute = user?.role === 'LIBRARIAN' ? '/admin/ebooks' : '/dashboard';
+    const homeRoute = ['LIBRARIAN', 'SUPER_ADMIN'].includes(user?.role) ? '/admin/books' : getRoleHomePath(user?.role, user?.is_admin);
     navigate(homeRoute, { replace: true });
   };
 
@@ -187,7 +195,7 @@ const EReader = () => {
               {b.label}
             </span>
           ); })()}
-          <span className="text-xs text-gray-400">{isOfflineCopy ? '(Downloaded to device — offline)' : '(Reading online)'}</span>
+          <span className="text-xs text-gray-500">{isOfflineCopy ? '(Downloaded to device — offline)' : '(Reading online)'}</span>
         </div>
         <div className="flex items-center gap-3 text-sm">
           <div className="flex items-center gap-1 bg-gray-800 rounded-lg px-2 py-1">
@@ -203,13 +211,13 @@ const EReader = () => {
             </button>
             {searchResults.length > 0 && (
               <>
-                <span className="text-xs text-gray-400 ml-1">{searchIndex + 1}/{searchResults.length}</span>
-                <button onClick={() => cycleSearch(-1)} className="text-gray-300 hover:text-white">◀</button>
-                <button onClick={() => cycleSearch(1)} className="text-gray-300 hover:text-white">▶</button>
+                <span className="text-xs text-gray-500 ml-1">{searchIndex + 1}/{searchResults.length}</span>
+                <button type="button" aria-label="Previous search result" onClick={() => cycleSearch(-1)} className="text-gray-300 hover:text-white"><ChevronLeft className="h-4 w-4" aria-hidden="true" /></button>
+                <button type="button" aria-label="Next search result" onClick={() => cycleSearch(1)} className="text-gray-300 hover:text-white"><ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
               </>
             )}
           </div>
-          <button onClick={() => addBookmark()} className="px-3 py-1.5 rounded bg-primary-600 hover:bg-primary-700"> Bookmark</button>
+          <button onClick={() => addBookmark()} className="px-3 py-1.5 rounded bg-primary-600 hover:bg-primary-700"><BookmarkPlus className="mr-1 inline h-4 w-4" aria-hidden="true" />Bookmark</button>
           {isOfflineCopy ? (
             <span className="px-3 py-1.5 rounded bg-gray-700 text-sm text-gray-200"> Saved to device</span>
           ) : accessMode === 'READ_ONLY' ? (
@@ -225,20 +233,20 @@ const EReader = () => {
               <span></span> Read &amp; borrow — download to device after borrowing
             </span>
           )}
-          <button onClick={() => setScale(s => Math.max(0.5, +(s - 0.25).toFixed(2)))} className="px-2 py-1.5 rounded bg-gray-700 hover:bg-gray-600">−</button>
+          <button aria-label="Zoom out" onClick={() => setScale(s => Math.max(0.5, +(s - 0.25).toFixed(2)))} className="px-2 py-1.5 rounded bg-gray-700 hover:bg-gray-600"><Minus className="h-4 w-4" aria-hidden="true" /></button>
           <span>{Math.round(scale * 100)}%</span>
-          <button onClick={() => setScale(s => Math.min(2.5, +(s + 0.25).toFixed(2)))} className="px-2 py-1.5 rounded bg-gray-700 hover:bg-gray-600">+</button>
+          <button aria-label="Zoom in" onClick={() => setScale(s => Math.min(2.5, +(s + 0.25).toFixed(2)))} className="px-2 py-1.5 rounded bg-gray-700 hover:bg-gray-600"><Plus className="h-4 w-4" aria-hidden="true" /></button>
         </div>
       </div>
 
       {/* Page navigation */}
       <div className="bg-gray-700 text-white px-4 py-2 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <button onClick={() => goToPage(pageNumber - 1)} disabled={pageNumber <= 1} className="px-3 py-1 rounded bg-gray-600 hover:bg-gray-500 disabled:opacity-40">◀ Prev</button>
+          <button onClick={() => goToPage(pageNumber - 1)} disabled={pageNumber <= 1} className="inline-flex items-center gap-1 px-3 py-1 rounded bg-gray-600 hover:bg-gray-500 disabled:opacity-40"><ChevronLeft className="h-4 w-4" aria-hidden="true" />Prev</button>
           <span className="text-sm">
             Page {pageNumber} of {numPages || '-'}
           </span>
-          <button onClick={() => goToPage(pageNumber + 1)} disabled={pageNumber >= numPages} className="px-3 py-1 rounded bg-gray-600 hover:bg-gray-500 disabled:opacity-40">Next ▶</button>
+          <button onClick={() => goToPage(pageNumber + 1)} disabled={pageNumber >= numPages} className="inline-flex items-center gap-1 px-3 py-1 rounded bg-gray-600 hover:bg-gray-500 disabled:opacity-40">Next<ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
         </div>
         <div className="flex items-center gap-2">
           <input
@@ -264,7 +272,7 @@ const EReader = () => {
               className="px-2 py-1 rounded bg-gray-600 text-xs hover:bg-gray-500"
             >
               Page {b.page_number} {b.note ? `- ${b.note}` : ''}
-              <span onClick={(e) => { e.stopPropagation(); removeBookmark(b.id); }} className="ml-1 text-red-400 hover:text-red-300">×</span>
+              <button type="button" aria-label={`Remove bookmark on page ${b.page_number}`} onClick={(e) => { e.stopPropagation(); removeBookmark(b.id); }} className="ml-1 text-red-400 hover:text-red-300"><X className="h-3.5 w-3.5" aria-hidden="true" /></button>
             </button>
           ))}
         </div>
@@ -276,7 +284,7 @@ const EReader = () => {
           <div className="text-white text-center py-12">Loading document...</div>
         ) : fileUrl && (
           <Document
-            file={fileUrl}
+            file={fileUrl?.startsWith('blob:') ? fileUrl : { url: fileUrl, withCredentials: true }}
             ref={pdfRef}
             onLoadSuccess={onDocumentLoadSuccess}
             onLoadError={(err) => { console.error(err); toast.error('Failed to load PDF document'); }}

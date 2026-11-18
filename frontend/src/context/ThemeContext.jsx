@@ -4,8 +4,12 @@ const ThemeContext = createContext(null);
 
 const getInitial = () => {
   const stored = localStorage.getItem('theme');
-  if (stored === 'dark' || stored === 'light') return stored;
-  return 'light';
+  const theme = stored === 'dark' || stored === 'light' ? stored : 'light';
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    document.documentElement.style.colorScheme = theme;
+  }
+  return theme;
 };
 
 export const ThemeProvider = ({ children }) => {
@@ -18,8 +22,19 @@ export const ThemeProvider = ({ children }) => {
     } else {
       root.classList.remove('dark');
     }
+    root.style.colorScheme = theme;
     localStorage.setItem('theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    const syncTheme = (event) => {
+      if (event.key === 'theme' && (event.newValue === 'dark' || event.newValue === 'light')) {
+        setTheme(event.newValue);
+      }
+    };
+    window.addEventListener('storage', syncTheme);
+    return () => window.removeEventListener('storage', syncTheme);
+  }, []);
 
   return (
     <ThemeContext.Provider value={{ theme, setTheme, toggleTheme: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')) }}>

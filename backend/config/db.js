@@ -1,7 +1,9 @@
 const mysql = require('mysql2/promise');
 const dotenv = require('dotenv');
+const path = require('path');
 
-dotenv.config();
+dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
+dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env') });
 
 // Connection pool sizing is env-configurable so the library can grow with demand.
 // - connectionLimit: max simultaneous DB connections (raise as concurrent users grow)

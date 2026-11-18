@@ -10,6 +10,8 @@
 //
 // The account password is never accepted here and never drawn. Printing a
 // credential on a card would expose the member's login to anyone who sees it.
+import { BRAND } from '../config/branding';
+
 const loadImageAsync = (src) => new Promise((resolve) => {
   fetch(src)
     .then((r) => r.ok ? r.blob() : Promise.reject())
@@ -51,23 +53,23 @@ export const buildLibraryCardDataUrl = async ({ qrUrl, customerId, name, roleLab
   // Header band
   roundRect(6, 6, W - 12, 78, 12);
   const grad = ctx.createLinearGradient(0, 6, 0, 84);
-  grad.addColorStop(0, '#9CCB3C');
-  grad.addColorStop(1, '#7CB342');
+  grad.addColorStop(0, '#a2cf52');
+  grad.addColorStop(1, '#8DC640');
   ctx.fillStyle = grad;
   ctx.fill();
 
   // Logo
-  const logo = await loadImageAsync('/hope-logo.png');
+  const logo = await loadImageAsync('/hope-haven-library-logo.png');
   if (logo) ctx.drawImage(logo, 26, 18, 54, 54);
 
   // School name
   const textBaseX = logo ? 94 : 26;
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 24px Arial, sans-serif';
-  ctx.fillText('Hope Haven School Library', textBaseX, 40);
+  ctx.fillText(BRAND.name, textBaseX, 40);
   ctx.font = '13px Arial, sans-serif';
   ctx.fillStyle = '#fff7d6';
-  ctx.fillText('Smart Library Access Card', textBaseX, 62);
+  ctx.fillText(BRAND.description, textBaseX, 62);
 
   // Member chip
   ctx.font = 'bold 11px Arial, sans-serif';
@@ -161,7 +163,7 @@ export const buildLibraryCardDataUrl = async ({ qrUrl, customerId, name, roleLab
   ctx.stroke();
   ctx.fillStyle = '#94a3b8';
   ctx.font = '11px Arial, sans-serif';
-  ctx.fillText('Hope Haven School Library • Member ID card', 30, 522);
+  ctx.fillText(`${BRAND.name} • Member ID card`, 30, 522);
   ctx.fillText('Present this card to sign in at the library', 30, 537);
 
   return canvas.toDataURL('image/png');

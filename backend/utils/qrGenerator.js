@@ -99,8 +99,18 @@ function formatCreatedDate(value) {
 }
 
 // QR generation for customer access cards.
-// Keep the QR payload minimal and deterministic: a plain member ID is the most
-// reliable input for phone cameras and browser scanners during login.
+//
+// ORIGINAL implementation and design — the same simple symbol every card used
+// from the start. Every member card is produced with the same recipe (600px,
+// margin 3, error correction H, black on white, auto module grid), so all QRs
+// share one look; what differs per card is only the data inside it.
+//
+// The symbol carries ONLY the member's Customer ID. A plain serial is the most
+// reliable thing for a phone camera to read, and the QR image is a public file
+// under /uploads/qrcards — anything encoded in it is readable by anyone who
+// copies the card. The ID REFERENCES the member: a scan looks the complete
+// record (name, email, phone, role, class, photo) up from the database, and
+// the full details are PRINTED as readable text on the card beside the QR.
 async function generateCustomerQR(customerId, userId, info = {}) {
   const payload = String(customerId || '').trim();
 

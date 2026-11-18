@@ -1,31 +1,34 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import UserLayout from '../components/layout/UserLayout';
 import Modal from '../components/common/Modal';
-import { bookService, ebookService, borrowService, fineService, categoryService, publicUrl } from '../services';
+import { bookService, ebookService, borrowService, fineService, categoryService, fetchAllPages } from '../services';
 import offlineCache from '../services/offlineCache';
-import { authStorage } from '../services/authStorage';
 import { useAuth } from '../context/AuthContext';
-import { toast } from 'react-toastify';
-import SubjectCover from '../components/common/SubjectCover';
-import { accessModeBadge, accessModeInfo, canBorrowEbook } from '../utils/ebookAccess';
-import { BarcodeFormat } from '@zxing/library';
-
-const borrowLimits = { STUDENT: 3, TEACHER: 10, GUEST: 1 };
+import { notifications as toast } from '../utils/notifications';
+import { formatCurrency, formatCurrencyTotals } from '../utils/currency';
+import { BookCover } from '../components/common/BookCard';
+import { accessModeBadge, accessModeInfo } from '../utils/ebookAccess';
+import { useLibraryUpdates } from '../hooks/useLibraryUpdates';
+import {
+  daysLeft as loanDaysLeft, isOverdueLoan, isDueSoon, deadlineLabel,
+  FineBadge, LoanDeadline
+} from '../components/common/LoanDeadline';
 
 const BrowseBooks = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [books, setBooks] = useState([]);
   const [ebooks, setEbooks] = useState([]);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [categories, setCategories] = useState([]);
-  const [section, setSection] = useState('');
-  const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(true);
   const [borrowingId, setBorrowingId] = useState(null);
   const [borrowedEbookIds, setBorrowedEbookIds] = useState(new Set());
   const [activeCount, setActiveCount] = useState(0);
-  const [unpaidTotal, setUnpaidTotal] = useState(0);
+  const [unpaidByCurrency, setUnpaidByCurrency] = useState({});
+  const [borrowingStatus, setBorrowingStatus] = useState(null);
   const [pending, setPending] = useState(null);
   const [loanDays, setLoanDays] = useState(14);
   const [success, setSuccess] = useState(null);
@@ -33,6 +36,8 @@ const BrowseBooks = () => {
   const [paying, setPaying] = useState(false);
   const [downloadedIds, setDownloadedIds] = useState(new Set());
   const [downloadingIds, setDownloadingIds] = useState(new Set());
+  const [bookDetails, setBookDetails] = useState(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
 
   // "My Borrowed Books" view
   const [tab, setTab] = useState('browse');
@@ -42,31 +47,29 @@ const BrowseBooks = () => {
   const [returnTarget, setReturnTarget] = useState(null);
   const [returningId, setReturningId] = useState(null);
 
-  // QR scanner state (for self-identification — the member's own card)
-  const [Html5QrcodePlugin, setHtml5QrcodePlugin] = useState(null);
-  const [scannerActive, setScannerActive] = useState(false);
-  const [cameraStarting, setCameraStarting] = useState(false);
-  const scanTargetRef = useRef(null);
-  const scannerInstanceRef = useRef(null);
-  const [customerId, setCustomerId] = useState('');
-  const [customerFound, setCustomerFound] = useState(false);
-  const [cardScanned, setCardScanned] = useState(false);
+  // Members never scan here: requesting is a button click, and every physical
+  // scan (pickup approval + returns) happens at the Borrow / Return desk.
 
-  const limit = borrowLimits[user?.role] || 1;
-  const slotsLeft = Math.max(0, limit - activeCount);
+  // The server owns the 30-book rule. The page never hardcodes a different
+  // number, so a future policy change cannot leave the browser and the API
+  // disagreeing about how many slots a member has.
+  const limit = borrowingStatus?.limit ?? 30;
+  const slotsLeft = borrowingStatus?.slots_left ?? Math.max(0, limit - activeCount);
+  const hasUnpaid = Object.values(unpaidByCurrency).some((amount) => Number(amount) > 0);
+  const unpaidLabel = formatCurrencyTotals(unpaidByCurrency);
 
   const loadCategories = async () => {
     try {
-      const [catRes, secRes, managedRes] = await Promise.all([
+      const [catRes, managedRes] = await Promise.all([
         bookService.categories(),
-        bookService.sections().catch(() => ({ data: { data: [] } })),
-        categoryService.categories().catch(() => ({ data: { data: [] } }))
+        categoryService.categories()
       ]);
       const managed = (managedRes.data.data || []).map(c => c.name);
       const existing = catRes.data.data || [];
       setCategories([...new Set([...managed, ...existing])]);
-      setSections(secRes.data.data || []);
-    } catch (e) {}
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Unable to retrieve book categories.');
+    }
   };
 
   // E-books already saved on this device -> readable offline
@@ -82,29 +85,37 @@ const BrowseBooks = () => {
       const params = { limit: 100 };
       if (search) params.search = search;
       if (category) params.category = category;
-      if (section) params.section = section;
-      const [bRes, eRes, borrowRes, fineRes] = await Promise.all([
-        bookService.list(params).catch(() => ({ data: { data: [] } })),
-        ebookService.list({ limit: 100, search, section }).catch(() => ({ data: { data: [] } })),
-        borrowService.mine().catch(() => ({ data: { data: [] } })),
-        fineService.mine().catch(() => ({ data: { data: {}, totals: {} } }))
+      const [bookRows, ebookRows, borrowRes, fineRes, statusRes] = await Promise.all([
+        fetchAllPages((page, limit) => bookService.list({ ...params, page, limit }), 100),
+        fetchAllPages((page, limit) => ebookService.list({ page, limit, search }), 100),
+        borrowService.mine(),
+        fineService.mine(),
+        borrowService.mineStatus()
       ]);
-      setBooks(bRes.data.data.filter(b => (b.category || '').toLowerCase() !== 'digital').map(b => ({ ...b, _type: 'physical' })));
-      setEbooks(eRes.data.data.map(e => ({ ...e, _type: 'digital' })));
+      setBooks(bookRows.filter(b => (b.category || '').toLowerCase() !== 'digital').map(b => ({ ...b, _type: 'physical' })));
+      setEbooks(ebookRows.map(e => ({ ...e, _type: 'digital' })));
       const loans = borrowRes.data.data || [];
       setMyLoans(loans);
+      const status = statusRes.data || null;
+      setBorrowingStatus(status);
       const active = loans.filter(b => b.status === 'BORROWED' || b.status === 'OVERDUE');
-      setActiveCount(active.length);
-      setUnpaidTotal(Number(fineRes.data?.totals?.unpaid || 0));
+      setActiveCount(status?.active_count ?? active.length);
+      const fineBalances = (fineRes.data?.data || []).reduce((totals, fine) => {
+        if (fine.status !== 'UNPAID' && fine.status !== 'PARTIAL') return totals;
+        const code = fine.currency_code || 'RWF';
+        totals[code] = (totals[code] || 0) + Number(fine.balance || 0);
+        return totals;
+      }, {});
+      setUnpaidByCurrency(status?.unpaid_fines_by_currency || fineRes.data?.outstanding_by_currency || fineBalances);
       const borrowedIds = new Set(active.filter(b => b.copy_code && b.copy_code.startsWith('EBK')).map(b => {
         const m = b.copy_code.match(/^EBK(\d+)-/);
         return m ? parseInt(m[1]) : null;
       }).filter(Boolean));
       setBorrowedEbookIds(borrowedIds);
-      const ebSecs = [...new Set(eRes.data.data.map(e => (e.section || e.subject || '').trim()).filter(Boolean))];
-      setSections(prev => [...new Set([...prev, ...ebSecs])]);
     } catch (err) {
-      toast.error('Failed to load books');
+      setBooks([]);
+      setEbooks([]);
+      toast.error(err.response?.data?.message || 'Unable to retrieve the catalog and borrowing records.');
     } finally {
       setLoading(false);
     }
@@ -116,18 +127,39 @@ const BrowseBooks = () => {
     const timer = setTimeout(load, 300);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, category, section]);
+  }, [search, category]);
 
-  const openBorrow = (book, isDigital) => {
-    if (slotsLeft <= 0) {
-      toast.warning(`Borrow limit reached (${limit}). Return books to borrow more.`);
+  // Live availability: a borrow/return anywhere updates the catalog badges
+  // and "My Borrowed Books" for everyone online, without a refresh.
+  useLibraryUpdates(load);
+
+  // Digital lending is the only borrowing that happens on this page.
+  // Physical copies are issued at the library desk: the librarian scans
+  // the member's card and then the book's barcode (Borrow / Return).
+  const openBorrow = (book) => {
+    if (borrowBlockReason) {
+      toast.warning(borrowBlockReason);
       return;
     }
     setLoanDays(14);
-    setCustomerId('');
-    setCustomerFound(false);
-    setCardScanned(false);
-    setPending({ book, isDigital });
+    setPending({ book, isDigital: true });
+  };
+
+  const openBookDetails = async (book) => {
+    setBookDetails({ book, copies: [] });
+    if (book._type === 'digital') return;
+    setDetailsLoading(true);
+    try {
+      const res = await bookService.get(book.id);
+      setBookDetails({
+        book: res.data.book || book,
+        copies: res.data.copies || []
+      });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to load book details');
+    } finally {
+      setDetailsLoading(false);
+    }
   };
 
   const dueDate = (() => {
@@ -138,36 +170,25 @@ const BrowseBooks = () => {
 
   const confirmBorrow = async () => {
     if (!pending || borrowingId) return;
-    const { book, isDigital } = pending;
-
-    if (!cardScanned) {
-      toast.warning('Scan your member QR card first, then confirm the borrow.');
-      return;
-    }
+    const { book } = pending;
 
     setBorrowingId(book.id);
     try {
-      const payload = isDigital
-        ? { ebook_id: book.id, due_days: loanDays }
-        : { user_id: user.id, book_reference: book.id, due_days: loanDays };
-      const res = await borrowService.borrow(payload);
-      const isRequest = !isDigital;
-      const loan = isRequest ? null : (res.data.loan?.due_date || dueDate.toISOString());
+      const res = await borrowService.borrow({ ebook_id: book.id, due_days: loanDays });
+      const loan = res.data.loan?.due_date || dueDate.toISOString();
       toast.success(res.data.message);
       setPending(null);
       setSuccess({
         book,
-        isDigital,
-        isRequest,
+        isDigital: true,
         message: res.data.message,
         copyCode: res.data.book?.copy_code,
         dueDate: loan,
         borrowCount: res.data.borrow_count,
-        pendingCount: res.data.pending_count,
         borrowLimit: res.data.borrow_limit
       });
       // Borrowing a digital book delivers it to this device for offline reading (READ_ONLY can't be borrowed anyway)
-      if (isDigital && book.access_mode !== 'READ_ONLY') downloadBook(book.id, book.title);
+      if (book.access_mode !== 'READ_ONLY') downloadBook(book.id, book.title);
       load();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Borrow failed');
@@ -176,145 +197,15 @@ const BrowseBooks = () => {
     }
   };
 
-  const closePending = () => { setPending(null); setSuccess(null); setScannerActive(false); setCustomerId(''); setCustomerFound(false); setCardScanned(false); };
-
-  useEffect(() => {
-    import('html5-qrcode').then(m => setHtml5QrcodePlugin(() => m.Html5Qrcode)).catch(() => setScannerActive(false));
-    return () => {
-      if (scannerInstanceRef.current) {
-        try { scannerInstanceRef.current.stop().catch(() => {}); } catch {}
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!scannerActive) return;
-    setCameraStarting(true);
-    if (!Html5QrcodePlugin) return;
-    if (!window.isSecureContext) {
-      toast.error('Camera access requires HTTPS or localhost. Use manual entry.');
-      setCameraStarting(false);
-      setScannerActive(false);
-      return;
-    }
-    try { localStorage.removeItem('Html5Qrcode_lastUsedCameraId'); } catch {}
-    const constraintsList = [
-      { facingMode: 'environment' },
-      {}
-    ];
-    // Resolve the format from the library's enum by NAME. The previous
-    // hardcoded [0] was ZXing's AZTEC, not QR_CODE (which is 11), so this
-    // scanner was never actually looking for the member card's QR symbol.
-    const formatsToSupport = [BarcodeFormat.QR_CODE].filter((n) => n != null);
-    const scanConfig = {
-      fps: 20,
-      experimentalFeatures: { useBarCodeDetectorIfSupported: true },
-      videoConstraints: { width: { ideal: 1280 }, height: { ideal: 720 } },
-      qrbox: (w, h) => ({ width: Math.round(w * 0.85), height: Math.round(h * 0.85) }),
-      formatsToSupport
-    };
-
-    let scanner = null;
-    let started = false;
-    let lastError = null;
-    let cancelled = false;
-
-    (async () => {
-      // Let the sized viewport paint before start(), otherwise html5-qrcode
-      // measures it while still 0x0 and the camera produces no frames.
-      await new Promise((r) => setTimeout(r, 150));
-      if (cancelled) return;
-      for (const constraints of constraintsList) {
-        if (cancelled) return;
-        const el = document.getElementById('qr-reader-browse');
-        if (el) el.innerHTML = '';
-        scanner = new Html5QrcodePlugin('qr-reader-browse');
-        scannerInstanceRef.current = scanner;
-        try {
-          const s = await scanner.start(constraints, scanConfig, (decodedText) => {
-            stopScanner();
-            applyScannedCustomerId(decodedText);
-          }, () => {});
-          if (s !== false) {
-            started = true;
-            break;
-          }
-        } catch (err) {
-          lastError = err;
-          console.warn('Camera attempt failed:', constraints, err);
-          try { await scanner.stop(); } catch (e) {}
-          try { scanner.clear(); } catch (e) {}
-          scannerInstanceRef.current = null;
-        }
-      }
-      if (started) {
-        setCameraStarting(false);
-      } else {
-        console.error(lastError);
-        toast.error('Unable to access camera. Check permissions or use manual entry.');
-        setCameraStarting(false);
-        setScannerActive(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      if (scannerInstanceRef.current) {
-        try {
-          scannerInstanceRef.current.stop()
-            .then(() => scannerInstanceRef.current.clear())
-            .catch(() => {});
-        } catch {}
-        scannerInstanceRef.current = null;
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scannerActive, Html5QrcodePlugin]);
-
-  const startScanner = () => {
-    scanTargetRef.current = 'customer';
-    setCameraStarting(true);
-    setScannerActive(true);
-  };
-
-  const stopScanner = () => {
-    if (scannerInstanceRef.current) {
-      try { scannerInstanceRef.current.stop().then(() => { scannerInstanceRef.current.clear(); }).catch(() => {}); } catch {}
-      scannerInstanceRef.current = null;
-    }
-    setCameraStarting(false);
-    setScannerActive(false);
-    scanTargetRef.current = null;
-  };
-
-  const applyScannedCustomerId = (text) => {
-    let value = (text || '').trim();
-    try {
-      const parsed = JSON.parse(text);
-      if (parsed.data && parsed.data.customer_id) value = parsed.data.customer_id;
-      else if (parsed.type === 'customer' && parsed.customer_id) value = parsed.customer_id;
-    } catch {
-      const m = String(text).match(/Customer ID:\s*([A-Z0-9-]+)/i);
-      if (m) value = m[1].trim();
-    }
-    const code = (value || '').toUpperCase();
-    if (!code) return;
-    setCustomerId(code);
-    setCustomerFound(code === String(user?.customer_id || '').toUpperCase());
-    if (code === String(user?.customer_id || '').toUpperCase()) {
-      setCardScanned(true);
-      toast.success('Card matches your account — confirmed.');
-    } else {
-      setCardScanned(false);
-      toast.warning(`Scanned ${code}. This book will be borrowed by your account (${user?.customer_id || user?.email}).`);
-    }
+  const closePending = () => {
+    setPending(null);
+    setSuccess(null);
   };
 
   const downloadBook = async (id, title) => {
     setDownloadingIds(prev => new Set(prev).add(id));
     try {
-      const token = authStorage.getToken();
-      await offlineCache.save(id, title, `${ebookService.download(id)}?token=${token}`);
+      await offlineCache.save(id, title, ebookService.download(id));
       setDownloadedIds(prev => new Set(prev).add(id));
       toast.success('Book saved to this device — readable offline');
     } catch (err) {
@@ -348,7 +239,6 @@ const BrowseBooks = () => {
       const isSubjMatch = (b.subject || '').toLowerCase() === cat;
       if (!isDigitalMatch && !isCatMatch && !isSubjMatch) return false;
     }
-    if (section && (b.section || '').trim().toLowerCase() !== section.toLowerCase()) return false;
       return true;
     });
     const seen = new Set();
@@ -363,28 +253,19 @@ const BrowseBooks = () => {
   })();
 
   // ---- My borrowed books ----------------------------------------------------
-  // Whole days until the due date. Negative = overdue.
-  const loanDaysLeft = (l) => {
-    if (!l.due_date) return null;
-    const due = new Date(l.due_date); due.setHours(0, 0, 0, 0);
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    return Math.round((due - today) / 86400000);
-  };
+  // Deadline wording, day counts and the overdue fine all come from the shared
+  // module, which reads what the server computed — so a member sees the same
+  // number the library charges, never a second guess made in the browser.
+  const loanOverdue = isOverdueLoan;
 
-  const loanOverdue = (l) => l.status === 'OVERDUE' || (loanDaysLeft(l) ?? 1) < 0;
+  // Books THIS member has a pending request for. A reserved-for-me book is
+  // not "unavailable" — it is waiting for me at the library desk.
+  const requestedByMe = useMemo(
+    () => new Set(myLoans.filter((l) => l.status === 'REQUESTED').map((l) => l.book_id)),
+    [myLoans]
+  );
 
-  const loanDueLabel = (l) => {
-    const d = loanDaysLeft(l);
-    if (d === null) return { text: 'No due date', tone: 'text-gray-400' };
-    if (d < 0) {
-      const n = Math.abs(d);
-      return { text: `${n} day${n === 1 ? '' : 's'} overdue`, tone: 'text-red-600' };
-    }
-    if (d === 0) return { text: 'Due today', tone: 'text-amber-600' };
-    if (d === 1) return { text: 'Due tomorrow', tone: 'text-amber-600' };
-    if (d <= 3) return { text: `Due in ${d} days`, tone: 'text-amber-600' };
-    return { text: `${d} days left`, tone: 'text-gray-500' };
-  };
+  const loanDueLabel = deadlineLabel;
 
   const myActiveLoans = useMemo(
     () => myLoans.filter(l => l.status === 'BORROWED' || l.status === 'OVERDUE'),
@@ -396,8 +277,21 @@ const BrowseBooks = () => {
     [myActiveLoans]
   );
   const myLoanHistory = useMemo(
-    () => myLoans.filter(l => l.status === 'RETURNED').slice(0, 15),
+    () => myLoans.filter(l => l.status === 'RETURNED'),
     [myLoans]
+  );
+
+  // The backend already decided whether another borrow is allowed and why.
+  // Fall back to the same facts from the loaded loans if the status call was
+  // unavailable, so the UI never invites a member to attempt a blocked borrow.
+  const borrowBlockReason = borrowingStatus?.block_reason || (
+    myOverdueCount > 0
+      ? `You have ${myOverdueCount} overdue book${myOverdueCount === 1 ? '' : 's'}. Return ${myOverdueCount === 1 ? 'it' : 'them'} before borrowing another.`
+      : hasUnpaid
+        ? `You owe ${unpaidLabel} in unpaid fines. Settle it before borrowing another book.`
+        : slotsLeft <= 0
+          ? `You have reached the borrowing limit of ${limit} books. Return a book before borrowing another.`
+          : null
   );
 
   const visibleMyLoans = useMemo(() => {
@@ -416,6 +310,14 @@ const BrowseBooks = () => {
   }, [myActiveLoans, loanSearch, loanFilter]);
 
   const isDigitalLoan = (l) => String(l.copy_code || '').toUpperCase().startsWith('EBK');
+  const activeEbookLoansById = useMemo(() => {
+    const active = new Map();
+    for (const loan of myActiveLoans) {
+      const match = String(loan.copy_code || '').match(/^EBK(\d+)-/i);
+      if (match) active.set(Number(match[1]), loan);
+    }
+    return active;
+  }, [myActiveLoans]);
 
   const confirmReturnBook = async () => {
     if (!returnTarget || returningId) return;
@@ -431,8 +333,17 @@ const BrowseBooks = () => {
     setReturningId(returnTarget.id);
     try {
       const res = await borrowService.returnMyBook({ copy_code: returnTarget.copy_code });
-      if (res.data.fine) {
-        toast.warning(`Returned with a fine of ${res.data.fine.amount} RWF (${res.data.fine.days_overdue} overdue days). Pay it to borrow again.`);
+      if (res.data.compensation) {
+        const compensation = res.data.compensation;
+        const overdue = res.data.fine?.overdue_fine || 0;
+        toast.warning(
+          `Returned with ${formatCurrency(compensation.amount, compensation.currency_code || 'RWF')} compensation`
+          + (overdue > 0 ? ` and a ${formatCurrency(overdue, 'RWF')} late-return fine` : '')
+          + '. Pay any outstanding amount with the library.',
+          { autoClose: 10000 }
+        );
+      } else if (res.data.fine) {
+        toast.warning(`Returned with a late-return fine of ${formatCurrency(res.data.fine.amount, 'RWF')} (${res.data.fine.days_overdue} overdue days). Pay it to borrow again.`);
       } else {
         toast.success(res.data.message);
       }
@@ -449,7 +360,44 @@ const BrowseBooks = () => {
     <UserLayout>
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-800">Borrow Books</h1>
-        <p className="text-gray-500 text-sm">Browse every book in our library. Borrow a <span className="text-amber-700 font-medium">Hard Copy</span> and pick it up from the library, or borrow a <span className="text-indigo-600 font-medium">Digital E-Book</span> to read it here on the system.</p>
+        <p className="text-gray-500 text-sm">Browse available books and individual copies. To borrow a physical book, visit the library and bring your library card.</p>
+      </div>
+
+      {/* The member's live borrowing position, read from the server. */}
+      <div className="mb-5 rounded-xl border border-gray-200 bg-white p-4">
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+          <div>
+            <p className="text-2xs font-semibold uppercase tracking-wide text-gray-500">Borrower</p>
+            <p className="mt-0.5 text-sm font-semibold text-gray-800">
+              {[user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.customer_id || 'Member'}
+              <span className="ml-2 rounded-full bg-primary-50 px-2 py-0.5 text-2xs font-bold text-primary-700">
+                {user?.role || borrowingStatus?.role || 'MEMBER'}
+              </span>
+            </p>
+          </div>
+          <div>
+            <p className="text-2xs font-semibold uppercase tracking-wide text-gray-500">Currently borrowed</p>
+            <p className="mt-0.5 text-sm font-semibold text-gray-800">{activeCount}</p>
+          </div>
+          <div>
+            <p className="text-2xs font-semibold uppercase tracking-wide text-gray-500">Borrowing limit</p>
+            <p className="mt-0.5 text-sm font-semibold text-gray-800">{limit}</p>
+          </div>
+          <div>
+            <p className="text-2xs font-semibold uppercase tracking-wide text-gray-500">Slots left</p>
+            <p className={`mt-0.5 text-sm font-bold ${slotsLeft <= 0 ? 'text-red-600' : 'text-emerald-600'}`}>{slotsLeft}</p>
+          </div>
+          <div>
+            <p className="text-2xs font-semibold uppercase tracking-wide text-gray-500">Overdue</p>
+            <p className={`mt-0.5 text-sm font-bold ${myOverdueCount > 0 ? 'text-red-600' : 'text-gray-800'}`}>{myOverdueCount}</p>
+          </div>
+        </div>
+        {borrowBlockReason && (
+          <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
+            <span className="mt-0.5 font-bold leading-none">!</span>
+            <p><span className="font-semibold">Borrowing paused.</span> {borrowBlockReason}</p>
+          </div>
+        )}
       </div>
 
       {/* Tabs: browse the catalogue, or manage what you already have on loan */}
@@ -474,7 +422,7 @@ const BrowseBooks = () => {
         >
           My Borrowed Books
           {myActiveLoans.length > 0 && (
-            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+            <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
               myOverdueCount > 0 ? 'bg-red-100 text-red-700' : 'bg-primary-100 text-primary-700'
             }`}>
               {myActiveLoans.length}
@@ -488,20 +436,20 @@ const BrowseBooks = () => {
           {/* Summary strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-white rounded-lg border border-gray-200 p-4">
-              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Borrowed</p>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Borrowed</p>
               <p className="text-2xl font-bold text-gray-800">{myActiveLoans.length}</p>
             </div>
             <div className="bg-white rounded-lg border border-gray-200 p-4">
-              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Slots used</p>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Slots used</p>
               <p className={`text-2xl font-bold ${slotsLeft <= 0 ? 'text-red-600' : 'text-emerald-600'}`}>{activeCount} / {limit}</p>
             </div>
             <div className="bg-white rounded-lg border border-gray-200 p-4">
-              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Overdue</p>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Overdue</p>
               <p className={`text-2xl font-bold ${myOverdueCount > 0 ? 'text-red-600' : 'text-gray-800'}`}>{myOverdueCount}</p>
             </div>
             <div className="bg-white rounded-lg border border-gray-200 p-4">
-              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Unpaid fines</p>
-              <p className={`text-2xl font-bold ${unpaidTotal > 0 ? 'text-red-600' : 'text-gray-800'}`}>{unpaidTotal}</p>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Unpaid fines</p>
+              <p className={`text-lg font-bold ${hasUnpaid ? 'text-red-600' : 'text-gray-800'}`}>{unpaidLabel}</p>
             </div>
           </div>
 
@@ -517,7 +465,7 @@ const BrowseBooks = () => {
             <div className="px-5 py-3 border-b border-gray-100 flex flex-wrap items-center gap-3">
               <div className="flex-1 min-w-0">
                 <h2 className="font-bold text-gray-800">Books I have borrowed</h2>
-                <p className="text-xs text-gray-500">Check what is still out on loan</p>
+                <p className="text-xs text-gray-500">Check what you still have borrowed</p>
               </div>
               <span className="px-2.5 py-1 bg-primary-50 text-primary-700 rounded-full text-xs font-semibold">
                 {activeCount} / {limit} slots used
@@ -572,7 +520,7 @@ const BrowseBooks = () => {
             </div>
 
             {visibleMyLoans.length === 0 ? (
-              <div className="px-4 py-12 text-center text-sm text-gray-400">
+              <div className="px-4 py-12 text-center text-sm text-gray-500">
                 {myActiveLoans.length === 0
                   ? 'You have no books borrowed right now. Browse the catalogue to borrow one.'
                   : 'No borrowed books match this search or filter.'}
@@ -590,30 +538,29 @@ const BrowseBooks = () => {
                 {visibleMyLoans.map((l) => {
                   const due = loanDueLabel(l);
                   const over = loanOverdue(l);
+                  const soon = isDueSoon(l) && !over;
                   return (
-                    <li key={l.id} className={`px-5 py-4 flex flex-wrap sm:flex-nowrap items-center gap-3 ${over ? 'bg-red-50/40' : ''}`}>
+                    <li key={l.id} className={`px-5 py-4 flex flex-wrap sm:flex-nowrap items-center gap-3 ${over ? 'bg-red-50/40' : soon ? 'bg-amber-50/40' : ''}`}>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-semibold text-gray-800">{l.title}</p>
                           {isDigitalLoan(l) && (
-                            <span className="px-2 py-0.5 bg-indigo-100 text-indigo-700 rounded text-[10px] font-semibold">Digital E-Book</span>
+                            <span className="px-2 py-0.5 bg-indigo-100 text-indigo-700 rounded text-2xs font-semibold">Digital E-Book</span>
                           )}
                         </div>
                         <p className="text-xs text-gray-500 mt-0.5">
                           Copy <span className="font-mono">{l.copy_code}</span>
-                          {' · borrowed '}
-                          {new Date(l.borrow_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
                         </p>
-                        <p className="text-xs text-gray-500 mt-0.5">
-                          Due{' '}
-                          {new Date(l.due_date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
-                          {' · '}
-                          <span className={`font-semibold ${due.tone}`}>{due.text}</span>
-                        </p>
+                        {/* Borrowing date, period, deadline, days left and the
+                            overdue days + fine when the book is late. */}
+                        <LoanDeadline loan={l} className="mt-0.5" />
                       </div>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${over ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'}`}>
-                        {over ? 'OVERDUE' : l.status}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <FineBadge loan={l} />
+                        <span className={`px-2 py-0.5 rounded-full text-2xs font-bold ${over ? 'bg-red-100 text-red-700' : soon ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'}`}>
+                          {over ? 'OVERDUE' : soon ? due.text : l.status}
+                        </span>
+                      </div>
                       {isDigitalLoan(l) ? (
                         <button
                           onClick={() => setReturnTarget(l)}
@@ -623,7 +570,7 @@ const BrowseBooks = () => {
                         </button>
                       ) : (
                         // A hard copy stays on loan until a librarian scans it.
-                        <span className="px-3 py-2 text-[11px] leading-tight text-gray-500 bg-gray-50 border border-gray-200 rounded-lg whitespace-nowrap shrink-0 max-w-[190px]">
+                        <span className="px-3 py-2 text-xs leading-tight text-gray-500 bg-gray-50 border border-gray-200 rounded-lg whitespace-nowrap shrink-0 max-w-[190px]">
                           Return at the library desk — a librarian scans the book
                         </span>
                       )}
@@ -646,14 +593,14 @@ const BrowseBooks = () => {
                   <li key={`h-${l.id}`} className="px-5 py-3 flex items-center gap-3">
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-gray-700 truncate">{l.title}</p>
-                      <p className="text-xs text-gray-400 font-mono truncate">{l.copy_code}</p>
+                      <p className="text-xs text-gray-500 font-mono truncate">{l.copy_code}</p>
                     </div>
                     {Number(l.applied_fine) > 0 ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700 shrink-0">
+                      <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-red-100 text-red-700 shrink-0">
                         Fine {l.applied_fine} RWF
                       </span>
                     ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 shrink-0">Returned</span>
+                      <span className="px-2 py-0.5 rounded-full text-2xs font-bold bg-emerald-100 text-emerald-700 shrink-0">Returned</span>
                     )}
                   </li>
                 ))}
@@ -674,146 +621,220 @@ const BrowseBooks = () => {
           <option value="">All Categories</option>
           {categories.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
-        <select value={section} onChange={(e) => setSection(e.target.value)} className="px-3 py-2 border rounded-lg">
-          <option value="">All Sections</option>
-          {sections.map((s) => <option key={s} value={s}> {s}</option>)}
-        </select>
       </div>
 
       {loading ? (
         <div className="text-center py-12 text-gray-500">Loading...</div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 stagger-children">
+        <div className="grid grid-cols-1 gap-4 stagger-children sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {allBooks.map((book) => {
-            const available = book.available || 0;
+            const available = Number(book.available ?? book.available_copies ?? 0);
+            const borrowed = Number(book.borrowed ?? book.borrowed_copies ?? 0);
             const isBorrowing = borrowingId === book.id;
             const isDigital = book._type === 'digital';
             const isBorrowedEbook = isDigital && borrowedEbookIds.has(book.id);
-            const isBorrowedPhysical = !isDigital && available <= 0;
-            const isUnavailable = isDigital ? isBorrowedEbook : isBorrowedPhysical;
+            const activeEbookLoan = isDigital ? activeEbookLoansById.get(Number(book.id)) : null;
+            const isRequestedByMe = !isDigital && requestedByMe.has(book.id);
+            const isReadOnly = isDigital && book.access_mode === 'READ_ONLY';
+            const statusLabel = isDigital
+              ? (isBorrowedEbook ? 'Currently borrowed' : (book.status === 'ACTIVE' ? 'Available' : (book.status || 'Available')))
+              : isRequestedByMe
+                ? 'Reserved for you'
+                : available > 0
+                  ? `${available} available`
+                  : borrowed > 0
+                    ? 'Currently borrowed'
+                    : 'Unavailable';
             return (
-              <div key={`${isDigital ? 'eb' : 'bk'}-${book.id}`} className="card-hover bg-white rounded-lg border border-gray-200 overflow-hidden flex flex-col">
-                {book.cover_image ? (
-                  <div className="h-44 bg-slate-100 flex items-center justify-center overflow-hidden">
-                    <img
-                      src={publicUrl(book.cover_image)}
-                      alt={book.title}
-                      className="h-full w-full object-cover"
-                      onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.parentElement.classList.add('bg-gradient-to-br', 'from-primary-100', 'to-blue-100'); e.currentTarget.parentElement.innerHTML = ''; }}
-                    />
-                  </div>
-                ) : (
-                  <SubjectCover subject={book.subject || book.category} grade={book.grade_level} title={book.author} />
-                )}
-
-                <div className="p-5 flex flex-col flex-1">
+              <article key={`${isDigital ? 'eb' : 'bk'}-${book.id}`} className="card-hover flex min-w-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+                <BookCover
+                  item={{ ...book, _type: isDigital ? 'ebook' : 'book' }}
+                  className="h-48 w-full border-b border-gray-100"
+                />
+                <div className="flex flex-1 flex-col p-4">
                   <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-semibold text-gray-800">{book.title}</h3>
-                    {isDigital ? (
-                      <span className={`px-2 py-0.5 rounded-full text-xs shrink-0 ${
-                        isBorrowedEbook ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'
-                      }`}>
-                        {isBorrowedEbook ? 'Currently borrowed' : 'Available'}
-                      </span>
-                    ) : (
-                      <span className={`px-2 py-0.5 rounded-full text-xs shrink-0 ${
-                        available > 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
-                      }`}>
-                        {available > 0 ? `${available} available` : 'Unavailable'}
-                      </span>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => openBookDetails(book)}
+                      className="line-clamp-2 min-h-10 break-words text-left text-sm font-semibold leading-5 text-gray-800 hover:text-primary-700 hover:underline"
+                      title={book.title}
+                    >
+                      {book.title}
+                    </button>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${
+                      isRequestedByMe ? 'bg-amber-100 text-amber-700'
+                        : (isDigital ? !isBorrowedEbook : available > 0)
+                          ? 'bg-green-100 text-green-700'
+                          : 'bg-gray-100 text-gray-700'
+                    }`}>{statusLabel}</span>
                   </div>
-                  <p className="text-sm text-gray-500">{book.author || 'Unknown'}</p>
+                  <p className="mt-1 truncate text-sm text-gray-500" title={book.author || ''}>
+                    {book.author || 'Author not specified'}
+                  </p>
 
-                  <div className="mt-2 flex flex-wrap gap-2">
+                  <div className="mt-3 flex flex-wrap gap-2">
                     {isDigital ? (
                       <>
-                        <span className="px-2 py-0.5 bg-indigo-100 text-indigo-700 rounded text-xs font-medium"> Digital E-Book</span>
+                        <span className="rounded-full bg-primary-50 px-2.5 py-1 text-xs font-medium text-primary-700">E-book</span>
                         {(() => { const b = accessModeBadge(book.access_mode); return (
-                          <span className={`px-2 py-0.5 rounded text-xs font-medium ${b.className}`} title={b.hint}>{b.label}</span>
+                          <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${b.className}`} title={b.hint}>{b.label}</span>
                         ); })()}
-                        {book.qr_code ? (
-                          <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded text-xs font-mono" title="Book QR code">QR: {book.qr_code}</span>
-                        ) : (
-                          <span className="px-2 py-0.5 bg-amber-100 text-amber-700 rounded text-xs">No QR</span>
-                        )}
                       </>
                     ) : (
-                      <span className="px-2 py-0.5 bg-amber-100 text-amber-700 rounded text-xs font-medium"> Hard Copy</span>
+                      <span className="rounded-full bg-primary-50 px-2.5 py-1 text-xs font-medium text-primary-700">Hard copy</span>
                     )}
-                    <span className="px-2 py-0.5 bg-blue-100 text-blue-700 rounded text-xs">{book.category || book.subject || 'General'}</span>
-                    {book.section && <span className="px-2 py-0.5 bg-violet-100 text-violet-700 rounded text-xs font-medium" title="Library section where this book is kept"> {book.section}</span>}
-                    {!isDigital && book.shelf_location && <span className="px-2 py-0.5 bg-gray-100 text-gray-600 rounded text-xs font-mono">{book.shelf_location}</span>}
+                    <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-700">{book.category || book.subject || 'General'}</span>
                   </div>
 
-                  {isDigital && (
-                    <p className="mt-2 text-xs text-gray-500">
-                      {accessModeInfo(book.access_mode).hint}
-                    </p>
-                  )}
+                  <dl className="mt-3 space-y-1.5 text-xs">
+                    <div className="flex gap-1">
+                      <dt className="shrink-0 text-gray-500">Year</dt>
+                      <dd className="text-gray-700">{book.publish_year || '—'}</dd>
+                    </div>
+                    <div className="flex gap-1">
+                      <dt className="shrink-0 text-gray-500">Level</dt>
+                      <dd className="truncate text-gray-700">{book.grade_level || '—'}</dd>
+                    </div>
+                    {!isDigital && (
+                      <div className="flex gap-1">
+                        <dt className="shrink-0 text-gray-500">Copies</dt>
+                        <dd className="text-gray-700">{available} available{borrowed > 0 ? ` · ${borrowed} borrowed` : ''}</dd>
+                      </div>
+                    )}
+                  </dl>
 
-                  <div className="flex-1"></div>
-
-                  {isDigital ? (
-                    isBorrowedEbook ? (
-                      Number(book.is_protected) === 1 ? (
-                        <span className="flex-1 w-full py-2.5 rounded-lg bg-amber-50 text-amber-700 text-center font-medium text-sm cursor-default">
-                           Read online — copy & download disabled
-                        </span>
-                      ) : (
-                        <button
-                          onClick={() => downloadBook(book.id, book.title)}
-                          disabled={downloadedIds.has(book.id) || downloadingIds.has(book.id)}
-                          className={`flex-1 w-full py-2.5 rounded-lg font-medium text-sm transition ${
-                            downloadedIds.has(book.id)
-                              ? 'bg-emerald-50 text-emerald-600 cursor-default'
-                              : 'bg-gradient-to-r from-emerald-600 to-teal-500 text-white hover:opacity-90 disabled:opacity-60'
-                          }`}
-                        >
-                          {downloadedIds.has(book.id)
-                            ? ' Downloaded — read offline'
-                            : downloadingIds.has(book.id)
-                              ? 'Downloading...'
-                              : ' Download to device'}
-                        </button>
-                      )
-                    ) : (
-                      canBorrowEbook(book) ? (
-                        <button
-                          onClick={() => openBorrow(book, true)}
-                          disabled={isBorrowing}
-                          className="flex-1 w-full py-2.5 rounded-lg font-medium text-sm bg-gradient-to-r from-primary-600 to-blue-500 text-white hover:opacity-90 disabled:opacity-60"
-                        >
-                          {isBorrowing ? 'Borrowing...' : book.access_mode === 'BORROW_ONLY' ? ' Borrow to read' : 'Borrow'}
-                        </button>
-                      ) : (
-                        <span className="flex-1 w-full py-2.5 rounded-lg bg-gray-100 text-gray-400 text-center font-medium text-sm cursor-default">
-                           Read online in My E-Books
-                        </span>
-                      )
-                    )
+                  {isDigital && !isReadOnly && activeEbookLoan ? (
+                    <button
+                      type="button"
+                      onClick={() => setReturnTarget(activeEbookLoan)}
+                      className="mt-4 w-full rounded-lg border border-primary-600 px-3 py-2 text-sm font-semibold text-primary-700 transition hover:bg-primary-50"
+                    >
+                      Return e-book
+                    </button>
+                  ) : isDigital && !isReadOnly ? (
+                    <button
+                      type="button"
+                      onClick={() => openBorrow(book)}
+                      disabled={isBorrowing || !!borrowBlockReason}
+                      title={borrowBlockReason || 'Borrow this e-book'}
+                      className="mt-4 w-full rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {isBorrowing ? 'Borrowing…' : 'Borrow e-book'}
+                    </button>
                   ) : (
                     <button
-                      onClick={() => openBorrow(book, false)}
-                      disabled={isUnavailable || isBorrowing}
-                      className={`mt-4 w-full py-2.5 rounded-lg font-medium text-sm transition ${
-                        !isUnavailable
-                          ? 'bg-gradient-to-r from-primary-600 to-blue-500 text-white hover:opacity-90'
-                          : 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                      }`}
+                      type="button"
+                      onClick={() => openBookDetails(book)}
+                      className="mt-4 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50"
                     >
-                      {isBorrowing ? 'Borrowing...' : isUnavailable ? 'Not available' : 'Borrow this book'}
+                      {isDigital ? 'View e-book details' : 'Borrow at library desk'}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => openBookDetails(book)}
+                    className="mt-2 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 transition hover:border-primary-300 hover:bg-primary-50"
+                  >
+                    View Details
+                  </button>
                 </div>
-              </div>
+              </article>
             );
           })}
-          {allBooks.length === 0 && <div className="col-span-full text-center py-12 text-gray-400">No books found</div>}
+          {allBooks.length === 0 && <div className="col-span-full text-center py-12 text-gray-500">No books found</div>}
         </div>
       )}
         </>
       )}
+
+      <Modal
+        open={!!bookDetails}
+        onClose={() => setBookDetails(null)}
+        title={bookDetails?.book?.title || 'Book information'}
+        size="lg"
+      >
+        {bookDetails && (
+          <div className="space-y-5">
+            {detailsLoading ? (
+              <p className="py-6 text-center text-sm text-gray-500">Loading book information...</p>
+            ) : (
+              <>
+                <dl className="grid grid-cols-1 gap-3 rounded-xl bg-gray-50 p-4 text-sm sm:grid-cols-2">
+                  {[
+                    ['Author', bookDetails.book.author],
+                    ['Category', bookDetails.book.category || bookDetails.book.section],
+                    ['Subject', bookDetails.book.subject],
+                    ['Class / Grade', bookDetails.book.grade_level],
+                    ['ISBN', bookDetails.book.isbn],
+                    ['Publisher', bookDetails.book.publisher],
+                    ['Publication year', bookDetails.book.publish_year],
+                    ['Shelf location', bookDetails.book.shelf_location]
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</dt>
+                      <dd className="mt-0.5 text-gray-800">{value || '—'}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {bookDetails.book.description && (
+                  <div>
+                    <h3 className="text-sm font-semibold text-gray-800">Description</h3>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-gray-600">{bookDetails.book.description}</p>
+                  </div>
+                )}
+                {bookDetails.book._type === 'digital' &&
+                  bookDetails.book.access_mode === 'READ_ONLY' && (
+                  <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-700">
+                    This is a read-only e-book — you can read it online from the My E-books page.
+                  </p>
+                )}
+              {bookDetails.book._type === 'digital' &&
+                  bookDetails.book.access_mode !== 'READ_ONLY' && (
+                  <div>
+                    {borrowedEbookIds.has(bookDetails.book.id) ? (
+                      <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-700">
+                        You are currently borrowing this e-book — read it in My E-books.
+                      </p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openBorrow(bookDetails.book)}
+                        className="w-full rounded-lg bg-gradient-to-r from-primary-600 to-blue-500 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
+                      >
+                        Borrow E-book
+                      </button>
+                    )}
+                  </div>
+                )}
+                {bookDetails.book._type !== 'digital' && (
+                  <section>
+                    <h3 className="text-sm font-semibold text-gray-800">Individual copies</h3>
+                    <p className="mt-1 text-xs text-gray-500">
+                      To borrow a copy, bring your library card to the library — the librarian scans your card and the book's barcode to issue it.
+                    </p>
+                    {bookDetails.copies.length ? (
+                      <ul className="mt-2 divide-y divide-gray-100 rounded-lg border border-gray-200">
+                        {bookDetails.copies.map((copy) => (
+                          <li key={copy.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                            <span className="font-mono text-gray-700">{copy.copy_code}</span>
+                            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                              copy.status === 'AVAILABLE' ? 'bg-emerald-50 text-emerald-700'
+                                : copy.status === 'RETIRED' ? 'bg-gray-100 text-gray-500'
+                                  : 'bg-amber-50 text-amber-700'
+                            }`}>{copy.status}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-2 rounded-lg border border-gray-200 px-3 py-4 text-center text-sm text-gray-500">No copies are registered for this title.</p>
+                    )}
+                  </section>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </Modal>
 
       {/* Confirm returning a book you borrowed */}
       <Modal open={!!returnTarget} onClose={() => setReturnTarget(null)} title="Return This Book">
@@ -887,65 +908,47 @@ const BrowseBooks = () => {
       </Modal>
 
       {/* ===== Borrow Modal (confirm / success + pay) ===== */}
-      <Modal open={!!pending || !!success} onClose={closePending} title={success ? (success.isRequest ? 'Request Sent' : 'Borrow Successful') : 'Confirm Borrow'}>
+      <Modal open={!!pending || !!success} onClose={closePending} title={success ? 'Borrow Successful' : 'Confirm Borrow'}>
         {success ? (
           <div>
             <div className="flex flex-col items-center text-center mb-5">
-              <span className={`w-14 h-14 rounded-full ${success.isRequest ? 'bg-amber-100 text-amber-600' : 'bg-green-100 text-green-600'} flex items-center justify-center text-3xl mb-3 animate-bounce-soft`}>{success.isRequest ? '⏳' : ''}</span>
+              <span className="w-14 h-14 rounded-full bg-green-100 text-green-600 flex items-center justify-center text-3xl mb-3 animate-bounce-soft"></span>
               <h4 className="font-bold text-gray-800">{success.book.title}</h4>
-              <p className="text-sm text-gray-500 mt-1">{success.isRequest ? 'borrow request sent to the librarian' : 'borrowed successfully'}</p>
+              <p className="text-sm text-gray-500 mt-1">borrowed successfully</p>
               {success.copyCode && <span className="mt-2 px-3 py-1 bg-slate-100 rounded-full text-xs font-mono text-gray-600">{success.copyCode}</span>}
               <div className="mt-4 bg-slate-50 rounded-xl px-5 py-3 w-full">
-                {success.isRequest ? (
-                  <div className="text-sm text-gray-600 space-y-2">
-                    <div className="flex items-start gap-2">
-                      <span className="text-amber-500 mt-0.5">⏳</span>
-                      <p className="text-left text-xs leading-relaxed">
-                        Your request is now waiting for the librarian to confirm it. Once approved you'll receive a notification, then you can
-                        come to the library to pick up <strong>{success.book.title}</strong>.
-                      </p>
-                    </div>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-600">Pending requests</span>
-                      <span className="font-semibold text-gray-800">{success.pendingCount} / {success.borrowLimit}</span>
-                    </div>
+                <div className="flex justify-between text-sm">
+                  <span className="text-gray-600">Return by</span>
+                  <span className="font-semibold text-gray-800">
+                    {success.dueDate && new Date(success.dueDate).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
+                  </span>
+                </div>
+                <div className="flex justify-between text-sm mt-2">
+                  <span className="text-gray-600">Borrow count</span>
+                  <span className="font-semibold text-gray-800">{success.borrowCount} / {success.borrowLimit}</span>
+                </div>
+                {success.book.access_mode !== 'READ_ONLY' && (
+                  <div className={`mt-3 px-3 py-2 rounded-lg text-xs flex items-center gap-2 ${
+                    downloadedIds.has(success.book.id) ? 'bg-emerald-50 text-emerald-700' : 'bg-blue-50 text-blue-700'
+                  }`}>
+                    {downloadedIds.has(success.book.id)
+                      ? ' Downloaded to this device — readable offline'
+                      : ' Saving book to this device — readable offline'}
                   </div>
-                ) : (
-                  <>
-                  <div className="flex justify-between text-sm">
-                    <span className="text-gray-600">Return by</span>
-                    <span className="font-semibold text-gray-800">
-                      {success.dueDate && new Date(success.dueDate).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
-                    </span>
+                )}
+                {success.book.access_mode === 'READ_ONLY' && (
+                  <div className="mt-3 px-3 py-2 rounded-lg bg-amber-50 text-amber-700 text-xs">
+                     This book can only be read online (in My E-books or the reader) — copying & downloading are disabled.
                   </div>
-                  <div className="flex justify-between text-sm mt-2">
-                    <span className="text-gray-600">Borrow count</span>
-                    <span className="font-semibold text-gray-800">{success.borrowCount} / {success.borrowLimit}</span>
-                  </div>
-                  {success.isDigital && success.book.access_mode !== 'READ_ONLY' && (
-                    <div className={`mt-3 px-3 py-2 rounded-lg text-xs flex items-center gap-2 ${
-                      downloadedIds.has(success.book.id) ? 'bg-emerald-50 text-emerald-700' : 'bg-blue-50 text-blue-700'
-                    }`}>
-                      {downloadedIds.has(success.book.id)
-                        ? ' Downloaded to this device — readable offline'
-                        : ' Saving book to this device — readable offline'}
-                    </div>
-                  )}
-                  {success.isDigital && success.book.access_mode === 'READ_ONLY' && (
-                    <div className="mt-3 px-3 py-2 rounded-lg bg-amber-50 text-amber-700 text-xs">
-                       This book can only be read online (in My E-Books or the reader) — copying & downloading are disabled.
-                    </div>
-                  )}
-                  </>
                 )}
               </div>
             </div>
 
-            {unpaidTotal > 0 ? (
+            {hasUnpaid ? (
               <div className="border-t pt-4">
                 <div className="flex items-center justify-between mb-3">
                   <h5 className="font-semibold text-gray-800"> Pay Outstanding Fines</h5>
-                  <span className="text-sm font-bold text-red-600">{unpaidTotal} RWF</span>
+                  <span className="text-sm font-bold text-red-600">{unpaidLabel}</span>
                 </div>
                 <form onSubmit={handlePayFines} className="space-y-3">
                   <div>
@@ -982,7 +985,7 @@ const BrowseBooks = () => {
                       disabled={paying}
                       className="flex-1 py-2.5 rounded-lg bg-gradient-to-r from-green-600 to-emerald-500 text-white text-sm font-medium hover:opacity-90 transition disabled:opacity-60"
                     >
-                      {paying ? 'Paying...' : `Pay ${unpaidTotal} RWF`}
+                      {paying ? 'Paying...' : `Pay ${unpaidLabel}`}
                     </button>
                   </div>
                 </form>
@@ -1012,9 +1015,7 @@ const BrowseBooks = () => {
                 <h4 className="font-semibold text-gray-800 text-sm">{pending.book.title}</h4>
                 <p className="text-xs text-gray-500 mt-0.5">{pending.book.author || 'Unknown'}</p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
-                <span className="inline-block px-2 py-0.5 bg-blue-100 text-blue-700 rounded text-xs">
-                  {pending.isDigital ? 'Digital' : 'Physical'}
-                </span>
+                <span className="inline-block px-2 py-0.5 bg-blue-100 text-blue-700 rounded text-xs">E-book</span>
                 {pending.book.section && (
                   <span className="inline-block px-2 py-0.5 bg-violet-100 text-violet-700 rounded text-xs font-medium"> Section: {pending.book.section}</span>
                 )}
@@ -1029,7 +1030,7 @@ const BrowseBooks = () => {
 
             <div className="bg-slate-50 rounded-xl p-4 mb-5 space-y-3">
               <div className="flex justify-between items-center">
-                <span className="text-sm text-gray-600">Loan duration</span>
+                <span className="text-sm text-gray-600">Borrowing period</span>
                 <select
                   value={loanDays}
                   onChange={(e) => setLoanDays(Number(e.target.value))}
@@ -1059,50 +1060,17 @@ const BrowseBooks = () => {
               </div>
 
               <div className="border-t pt-3">
-                <h4 className="font-semibold text-gray-700 mb-2"> Borrowing for</h4>
-                <div className="flex gap-2">
-                  <input
-                    value={customerId}
-                    onChange={(e) => {
-                      setCustomerId(e.target.value);
-                      setCustomerFound(e.target.value.trim().toUpperCase() === String(user?.customer_id || '').toUpperCase());
-                    }}
-                    placeholder="Scan or enter customer ID (e.g. STU0001)"
-                    className="flex-1 px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-mono text-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={startScanner}
-                    className="px-3 py-2 bg-primary-100 text-primary-700 rounded-lg text-sm hover:bg-primary-200"
-                  >
-                     Scan
-                  </button>
-                </div>
-                <p className="text-xs text-gray-400 mt-1">Scan your member QR card first, then confirm the borrow.</p>
-                {customerId && (
-                  <p className={`mt-1.5 text-xs ${customerFound ? 'text-emerald-600' : 'text-amber-600'}`}>
-                    {customerFound
-                      ? ` ${customerId} matches your account.`
-                      : ` ${customerId} is not your account — this book is borrowed by you (${user?.customer_id || user?.email}).`}
-                  </p>
-                )}
+                <p className="text-xs text-gray-500 leading-relaxed">
+                   The e-book is issued to your account the moment you confirm and saved to this device for offline reading.
+                </p>
               </div>
-
-              {pending.isDigital && pending.book.qr_code && (
-                <div className="border-t pt-3 flex items-start gap-2">
-                  <p className="text-xs text-gray-500 leading-relaxed">
-                    This book's QR code <strong className="font-mono text-emerald-700">{pending.book.qr_code}</strong> is stored on your record.
-                    When you come to the library, present the book — the librarian scans it and the system confirms it matches before issuing.
-                  </p>
-                </div>
-              )}
             </div>
 
-            {unpaidTotal > 0 && (
+            {hasUnpaid && (
               <div className="mb-5 rounded-xl border-2 border-red-200 bg-red-50 p-4">
                 <div className="flex items-center justify-between mb-3">
                   <h5 className="font-semibold text-red-700 flex items-center gap-2"> Pay outstanding fines to borrow</h5>
-                  <span className="text-sm font-bold text-red-600">{unpaidTotal} RWF</span>
+                  <span className="text-sm font-bold text-red-600">{unpaidLabel}</span>
                 </div>
                 <p className="text-xs text-red-600/80 mb-3">Borrowing is blocked until your outstanding fines are paid.</p>
                 <form onSubmit={handlePayFines} className="space-y-3">
@@ -1132,9 +1100,15 @@ const BrowseBooks = () => {
                     disabled={paying}
                     className="w-full py-2.5 rounded-lg bg-gradient-to-r from-green-600 to-emerald-500 text-white text-sm font-medium hover:opacity-90 transition disabled:opacity-60"
                   >
-                    {paying ? 'Paying...' : `Pay ${unpaidTotal} RWF & Continue`}
+                    {paying ? 'Paying...' : `Pay ${unpaidLabel} & Continue`}
                   </button>
                 </form>
+              </div>
+            )}
+
+            {borrowBlockReason && (
+              <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
+                {borrowBlockReason}
               </div>
             )}
 
@@ -1147,9 +1121,9 @@ const BrowseBooks = () => {
               </button>
               <button
                 onClick={confirmBorrow}
-                disabled={borrowingId === pending.book.id || slotsLeft <= 0 || unpaidTotal > 0 || !cardScanned}
+                disabled={borrowingId === pending.book.id || !!borrowBlockReason}
                 className={`flex-1 py-2.5 rounded-lg text-white text-sm font-medium transition ${
-                  slotsLeft <= 0 || unpaidTotal > 0 || !cardScanned
+                  borrowBlockReason
                     ? 'bg-gray-300 cursor-not-allowed'
                     : borrowingId === pending.book.id
                       ? 'bg-primary-400'
@@ -1158,10 +1132,10 @@ const BrowseBooks = () => {
               >
                 {borrowingId === pending.book.id
                   ? 'Borrowing...'
-                  : unpaidTotal > 0
+                  : hasUnpaid && borrowBlockReason
                     ? 'Pay fines to continue'
-                    : !cardScanned
-                      ? 'Scan member QR to continue'
+                    : borrowBlockReason
+                      ? 'Borrowing blocked'
                       : 'Confirm Borrow'}
               </button>
             </div>
@@ -1169,39 +1143,6 @@ const BrowseBooks = () => {
         )}
       </Modal>
 
-      {/* QR Scanner overlay — above any modal (z-50) so the camera is visible */}
-      {scannerActive && (
-        <div className="fixed inset-0 bg-black bg-opacity-70 z-[60] flex items-center justify-center p-4">
-          <div className="bg-white rounded-lg p-6 w-full max-w-md">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="font-semibold text-gray-700">Scanning Member QR Card</h2>
-              <button onClick={stopScanner} className="px-3 py-1 bg-red-600 text-white rounded-lg text-sm">Close</button>
-            </div>
-            <div
-              id="qr-reader-browse"
-              className="w-full overflow-hidden rounded-lg"
-              style={{
-                // html5-qrcode measures this element to size the camera video.
-                // With no height it measures 0x0: the camera opens, but no frame
-                // is ever decoded and the scan looks permanently dead. A member
-                // card is a square QR, so this is a taller box than the wide,
-                // short one used for 1-D book labels in Borrow.
-                display: 'block',
-                width: '100%',
-                height: '320px',
-                maxHeight: '60vh'
-              }}
-            />
-            {cameraStarting && (
-              <div className="flex flex-col items-center justify-center py-8 text-gray-500">
-                <div className="w-8 h-8 border-4 border-gray-300 border-t-blue-600 rounded-full animate-spin"></div>
-                <p className="text-sm mt-3">Starting camera…</p>
-              </div>
-            )}
-            <p className="text-xs text-gray-400 mt-3 text-center">Point camera at your member QR code</p>
-          </div>
-        </div>
-      )}
     </UserLayout>
   );
 };

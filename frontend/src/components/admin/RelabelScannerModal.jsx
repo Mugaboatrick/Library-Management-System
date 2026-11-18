@@ -1,32 +1,25 @@
 // Component: camera modal that reads a 1-D barcode off a book and hands the
-// decoded text to its parent. Self-contained so the parent stays declarative.
+// decoded text to its parent. Built on html5-qrcode with the SAME shared
+// configuration as the Borrow / Return desk scanner (utils/scannerConfig), so
+// every scanner in the system starts, decodes and feeds back identically.
 import React, { useEffect, useRef, useState } from 'react';
 import Modal from '../common/Modal';
+import UsbScannerField from '../common/UsbScannerField';
+import useUsbScanner from '../../hooks/useUsbScanner';
+import {
+  baseScanConfig,
+  linearBox,
+  qrSquareBox,
+  BOOK_FORMATS,
+  QR_FORMATS,
+  playScanBeep,
+  cameraErrorMessage
+} from '../../utils/scannerConfig';
 
-// Names of the 1-D formats to decode, NOT the numeric ids.
-//
-// The ids must come from the library's own enum. A previous version hardcoded
-// them using ZXing's Java/Android numbering, which does not match
-// @zxing/library — there EAN_13 is 7, not 3. That silently omitted EAN-13,
-// which is the international ISBN barcode printed on almost every book, so
-// international labels simply never decoded. Resolving names through
-// BarcodeFormat means the list cannot drift from the installed version again.
-const LINEAR_FORMAT_NAMES = [
-  'EAN_13', // the international ISBN barcode on books
-  'EAN_8',
-  'UPC_A',
-  'UPC_E',
-  'CODE_128', // what our own printed labels use
-  'CODE_39',
-  'ITF'
-];
-
-// Reads a 1-D barcode off a book and hands the decoded text to its parent.
 // Two callers share it:
 //   'relabel' - the book is already saved, so the code replaces the generated
 //               one on an existing copy.
-//   'capture' - the book is still being typed into the Add Hard Book form, so
-//               the code becomes the first copy's code before the insert.
+//   'capture' - the code is just being collected for a form field.
 // The camera session is identical; only the wording and the stacking differ.
 const RelabelScannerModal = ({
   open,
@@ -38,31 +31,156 @@ const RelabelScannerModal = ({
   mode = 'relabel',
   zIndex = 50
 }) => {
-  const videoRef = useRef(null);
-  const controlsRef = useRef(null);
-  const streamRef = useRef(null);
-  const readerRef = useRef(null);
-  const rafRef = useRef(0);
-  const doneRef = useRef(false);
+  const scannerRef = useRef(null);
+  const stoppingRef = useRef(null);
+  const mountedRef = useRef(false);
   const [status, setStatus] = useState('');
   const [cameraError, setCameraError] = useState('');
+  const [starting, setStarting] = useState(false);
+  const [scannerMode, setScannerMode] = useState('usb');
   // Held in a ref so the camera session is keyed to `open` alone. Depending on
   // the callback directly would tear down and restart the camera on every
   // parent render, because the parent recreates the handler each time.
   const onDetectedRef = useRef(onDetected);
   onDetectedRef.current = onDetected;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const usbScanner = useUsbScanner({
+    minLength: mode === 'card' ? 6 : 3,
+    maxLength: mode === 'card' ? 2048 : 30,
+    onScan: async (text) => {
+      if (busyRef.current) return false;
+      await onDetectedRef.current?.(text);
+      return true;
+    }
+  });
 
-  // ZXing issues video.play() internally, and one of those calls (the retry
-  // from its 'canplay' listener) is not awaited or caught by the library. If the
-  // modal closes while that play() is still pending, React unmounts the <video>,
-  // the browser rejects the promise with AbortError, and it surfaces as
-  // "Uncaught (in promise) AbortError".
-  //
-  // It is harmless: a rejected play() only means the preview stopped starting,
-  // and we are tearing the camera down anyway. The promise belongs to ZXing so
-  // a .catch() cannot be attached to it directly — instead this listener drops
-  // ONLY that specific rejection, while the scanner is open. Every other
-  // unhandled rejection still reports as normal.
+  const stopScanner = async () => {
+    const inst = scannerRef.current;
+    scannerRef.current = null;
+    if (!inst) return;
+    const p = (async () => {
+      try { await inst.stop(); } catch { /* already stopped */ }
+      try { inst.clear(); } catch { /* ignore */ }
+    })();
+    stoppingRef.current = p;
+    await p;
+  };
+
+  useEffect(() => {
+    if (!open) {
+      usbScanner.deactivate();
+      return undefined;
+    }
+    setScannerMode('usb');
+    usbScanner.activate();
+    return () => usbScanner.deactivate();
+    // The modal opens in USB mode; the separate camera effect is opt-in.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || scannerMode !== 'camera') return undefined;
+    let cancelled = false;
+    mountedRef.current = true;
+    setStatus('Point the camera at the barcode on the book.');
+    setCameraError('');
+    setStarting(true);
+
+    (async () => {
+      try {
+        // Never run two camera sessions at once: a previous one (this modal or
+        // another scanner section) must be fully released before starting.
+        if (stoppingRef.current) {
+          try { await stoppingRef.current; } catch { /* ignore */ }
+        }
+        const { Html5Qrcode } = await import('html5-qrcode');
+        if (cancelled) return;
+        if (!window.isSecureContext) {
+          setCameraError('Camera access requires HTTPS or localhost. Use manual entry.');
+          setStarting(false);
+          return;
+        }
+        // Let the sized viewport paint before start(), otherwise html5-qrcode
+        // measures it while still 0x0 and the camera produces no frames.
+        await new Promise((r) => setTimeout(r, 150));
+        if (cancelled) return;
+
+        const mount = document.getElementById('relabel-qr-reader');
+        if (!mount) {
+          setCameraError('Scanner view is missing. Reopen the scanner and try again.');
+          setStarting(false);
+          return;
+        }
+        mount.innerHTML = '';
+
+        const isQr = mode === 'card';
+        const scanConfig = {
+          ...baseScanConfig,
+          qrbox: isQr ? qrSquareBox : linearBox,
+          formatsToSupport: isQr ? QR_FORMATS : BOOK_FORMATS
+        };
+
+        const onDecoded = (decodedText) => {
+          const text = String(decodedText || '').trim();
+          if (!text || cancelled || busyRef.current) return;
+          playScanBeep();
+          setStatus(`Read: ${text}`);
+          // Hand the value back IMMEDIATELY, then stop the camera.
+          stopScanner().finally(() => {
+            if (!cancelled) onDetectedRef.current?.(text);
+          });
+        };
+
+        let lastError = null;
+        let started = false;
+        for (const constraints of [{ facingMode: 'environment' }, {}]) {
+          if (cancelled) return;
+          const el = document.getElementById('relabel-qr-reader');
+          if (el) el.innerHTML = '';
+          const scanner = new Html5Qrcode('relabel-qr-reader', { verbose: false });
+          scannerRef.current = scanner;
+          try {
+            const s = await scanner.start(constraints, scanConfig, onDecoded, () => {});
+            if (s !== false) { started = true; break; }
+          } catch (err) {
+            lastError = err;
+            try { await scanner.stop(); } catch { /* ignore */ }
+            try { scanner.clear(); } catch { /* ignore */ }
+            if (scannerRef.current === scanner) scannerRef.current = null;
+          }
+        }
+
+        if (cancelled) return;
+        setStarting(false);
+        if (started) {
+          const video = document.querySelector('#relabel-qr-reader video');
+          const size = video ? `${video.videoWidth}x${video.videoHeight}` : 'no video';
+          setStatus(`Camera ready (${size}) — hold the barcode steady inside the frame.`);
+        } else {
+          const msg = cameraErrorMessage(lastError);
+          setCameraError(msg);
+          setStatus('');
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setStarting(false);
+        setCameraError(cameraErrorMessage(err));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      mountedRef.current = false;
+      stopScanner();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, scannerMode]);
+
+  // ZXing/html5-qrcode may issue video.play() internally without awaiting it.
+  // If the modal closes while a play() is pending, the browser rejects it with
+  // AbortError and it surfaces as "Uncaught (in promise)". Drop ONLY that
+  // specific rejection while the scanner is open.
   useEffect(() => {
     if (!open) return undefined;
     const onUnhandled = (event) => {
@@ -78,118 +196,6 @@ const RelabelScannerModal = ({
     return () => window.removeEventListener('unhandledrejection', onUnhandled);
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return undefined;
-
-    let cancelled = false;
-    doneRef.current = false;
-    setStatus('Point the camera at the barcode on the book.');
-    setCameraError('');
-
-    const stop = () => {
-      cancelAnimationFrame(rafRef.current);
-      if (readerRef.current) {
-        try { readerRef.current.stop(); } catch {}
-        readerRef.current = null;
-      }
-      if (controlsRef.current) {
-        controlsRef.current = null;
-      }
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-        streamRef.current = null;
-      }
-      const v = videoRef.current;
-      if (v) {
-        // Pause before detaching the source. Dropping srcObject while a play()
-        // is still in flight is what produces the AbortError; pausing first
-        // lets the element settle so the pending play() rejects quietly.
-        try { v.pause(); } catch {}
-        v.removeAttribute('autoplay');
-        v.srcObject = null;
-        // load() detaches the decoder so the browser stops holding the last
-        // frame, and releases the element sooner when it is unmounted.
-        try { v.load(); } catch {}
-      }
-    };
-
-    (async () => {
-      let reader = null;
-      let controls = null;
-      try {
-        const { BrowserMultiFormatReader } = await import('@zxing/browser');
-        const { BarcodeFormat, DecodeHintType } = await import('@zxing/library');
-        if (cancelled) return;
-
-        // EAN/ISBN and Code128 together, so both a publisher's own barcode and
-        // a label we printed are readable with one camera session.
-        //
-        // Format ids are resolved by NAME from the library's enum, never
-        // hardcoded: the previous numeric list used ZXing's Java/Android
-        // numbering, which does not match @zxing/library — there EAN_13 is 7,
-        // not 3. EAN-13 is the international ISBN barcode on almost every book,
-        // so hardcoding silently omitted it and international labels never
-        // decoded. RSS_EXPANDED is also dropped: it logs a "not ready for
-        // production" warning from the library and no book label uses it.
-        const linearFormats = LINEAR_FORMAT_NAMES.map((n) => BarcodeFormat[n]).filter((n) => n != null);
-        if (linearFormats.length === 0) {
-          throw new Error('No supported barcode formats resolved');
-        }
-
-        // TRY_HARDER is deliberately OFF. It makes the decoder brute-force
-        // extra binarization strategies, which measured 438ms per frame versus
-        // 32ms without it on this code — roughly 2.3 attempts/sec, so the
-        // scanner felt dead while the user was still aiming the camera. It
-        // only helps on damaged or low-quality print; a book barcode held in
-        // frame decodes on the normal path far faster.
-        const hints = new Map();
-        hints.set(DecodeHintType.POSSIBLE_FORMATS, linearFormats);
-        // Pure black on white is the norm for book labels. Without this ZXing
-        // defaults to looking for inverted codes first, which costs frames and
-        // makes a faint or small print read as "no barcode found".
-        hints.set(DecodeHintType.ALSO_INVERTED, false);
-
-        reader = new BrowserMultiFormatReader(hints, {
-          formatsToSupport: linearFormats,
-          // Keep the loop tight so a code is picked up as soon as it is in
-          // frame. The library default is 500ms, which adds a visible lag even
-          // when a decode would have succeeded immediately.
-          delayBetweenScanAttempts: 80,
-          delayBetweenScanSuccess: 200
-        });
-        readerRef.current = reader;
-
-        controls = await reader.decodeFromVideoDevice(undefined, videoRef.current, (result) => {
-          if (!result || cancelled || doneRef.current) return;
-          const text = String(result.getText() || '').trim();
-          if (!text) return;
-          doneRef.current = true;
-          stop();
-          const name = BarcodeFormat[result.getBarcodeFormat()] || 'barcode';
-          setStatus(`Read ${name}: ${text}`);
-          onDetectedRef.current?.(text, name);
-        });
-        controlsRef.current = controls;
-        if (cancelled) stop();
-      } catch (err) {
-        if (cancelled) return;
-        // getUserMedia needs a secure context; localhost counts as one.
-        const msg = err && err.name === 'NotAllowedError'
-          ? 'Camera permission was denied. Allow camera access for this site, then reopen the scanner.'
-          : 'Could not start the camera. Close this and reopen the scanner, and make sure no other app is using it.';
-        setCameraError(msg);
-        setStatus('');
-        stop();
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      stop();
-    };
-  }, [open]);
-
-  // Never leave the camera running after a successful relabel closes the modal.
   const isCapture = mode === 'capture';
   return (
     <Modal
@@ -197,69 +203,81 @@ const RelabelScannerModal = ({
       zIndex={zIndex}
       onClose={() => {
         if (busy) return;
-        onClose?.();
+        usbScanner.deactivate();
+        onClose();
       }}
-      title={isCapture ? 'Scan the barcode on the book' : 'Scan the barcode on the book'}
-      size="md"
+      title={isCapture ? 'Scan Barcode' : 'Scan Book Barcode'}
     >
-      <div className="space-y-4">
-        <p className="text-sm text-gray-600">
-          {isCapture ? (
-            'Scan the barcode printed on the book. It becomes the code for the first copy of this new book.'
-          ) : currentCode ? (
-            <>
-              This copy currently uses <span className="font-mono font-semibold">{currentCode}</span>. Scanning a
-              different barcode replaces it and re-prints the label.
-            </>
-          ) : (
-            'Scan the barcode printed on the book to use it for this copy instead of the generated one.'
-          )}
-        </p>
-
-        <div
-          className="relative w-full rounded-lg overflow-hidden bg-black"
-          style={{ aspectRatio: '4 / 3' }}
-        >
-          <video
-            ref={videoRef}
-            className="w-full h-full object-cover"
-            muted
-            playsInline
-          />
-          {/* A 1-D barcode is a wide, short strip, so the guide is a horizontal
-              band rather than a square. */}
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <div className="w-[86%] h-[26%] border-2 border-white/90 rounded-md shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
-          </div>
-          {status && !cameraError && (
-            <p className="absolute bottom-2 left-0 right-0 text-center text-xs text-white px-2">
-              {status}
-            </p>
-          )}
-        </div>
-
-        {cameraError && (
-          <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-            {cameraError}
-          </p>
-        )}
-
-        {error && (
-          <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
-            {error}
-          </p>
-        )}
-
-        <div className="flex justify-end gap-2">
+      <div>
+        <div className="mb-3 grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={onClose}
-            disabled={busy}
-            className="px-4 py-2 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            onClick={() => {
+              setScannerMode('usb');
+              setCameraError('');
+              usbScanner.activate();
+            }}
+            className={`rounded-lg border px-3 py-2 text-sm font-semibold ${scannerMode === 'usb' ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-gray-200 text-gray-600'}`}
           >
-            {busy ? 'Saving…' : 'Cancel'}
+            USB Scanner (Default)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              usbScanner.deactivate();
+              setCameraError('');
+              setScannerMode('camera');
+            }}
+            className={`rounded-lg border px-3 py-2 text-sm font-semibold ${scannerMode === 'camera' ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-gray-200 text-gray-600'}`}
+          >
+            Use Camera (Optional)
           </button>
         </div>
+        {currentCode && (
+          <p className="text-xs text-gray-500 mb-2">
+            Current code: <span className="font-mono font-semibold text-gray-800">{currentCode}</span>
+          </p>
+        )}
+        {scannerMode === 'usb' && (
+          <UsbScannerField
+            scanner={usbScanner}
+            label={mode === 'card' ? 'USB QR scanner input' : 'USB barcode scanner input'}
+            description="Ready to scan. The Enter suffix is detected automatically by default."
+          />
+        )}
+        {scannerMode === 'camera' && (
+          <div
+            id="relabel-qr-reader"
+            className="w-full overflow-hidden rounded-lg bg-black"
+            style={{ display: 'block', width: '100%', height: '320px', maxHeight: '60vh' }}
+          />
+        )}
+        {scannerMode === 'camera' && starting && !cameraError && (
+          <div className="flex flex-col items-center justify-center py-6 text-gray-500">
+            <div className="w-8 h-8 border-4 border-gray-300 border-t-blue-600 rounded-full animate-spin" />
+            <p className="text-sm mt-3">Starting camera&hellip;</p>
+          </div>
+        )}
+        {scannerMode === 'camera' && status && !cameraError && (
+          <div className="mt-3 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700">
+            {status}
+          </div>
+        )}
+        {scannerMode === 'camera' && cameraError && (
+          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3">
+            <p className="text-sm text-red-700 font-medium">Scanner unavailable</p>
+            <p className="text-xs text-red-600 mt-1">{cameraError}</p>
+            <p className="text-xs text-gray-500 mt-2">You can still type the code manually.</p>
+          </div>
+        )}
+        {error && (
+          <p className="mt-2 text-xs text-amber-700">{error}</p>
+        )}
+        {scannerMode === 'camera' && (
+          <p className="text-xs text-gray-500 mt-3 text-center">
+            Hold steady and fill the frame with the book barcode (1D). The value is used the instant it is read.
+          </p>
+        )}
       </div>
     </Modal>
   );

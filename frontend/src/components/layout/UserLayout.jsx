@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import Navbar from './Navbar';
 import Sidebar from './Sidebar';
 import BackButton from '../common/BackButton';
+import AIAssistant from '../AIAssistant';
+import { useInsideLayoutSlot } from './layoutSlot';
 
-const UserLayout = ({ children }) => {
+const UserLayoutFrame = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
@@ -26,9 +28,20 @@ const UserLayout = ({ children }) => {
             {children}
           </div>
         </main>
+
+        <AIAssistant />
       </div>
     </div>
   );
 };
 
+// Inside a route-level shell the frame is already mounted, so a page's own
+// <UserLayout> only forwards children and never re-runs the sidebar's state.
+const UserLayout = ({ children }) => {
+  const insideShell = useInsideLayoutSlot();
+  if (insideShell) return children;
+  return <UserLayoutFrame>{children}</UserLayoutFrame>;
+};
+
+export { UserLayoutFrame };
 export default UserLayout;

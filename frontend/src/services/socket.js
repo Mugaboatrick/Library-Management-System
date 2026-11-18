@@ -1,6 +1,6 @@
 import { io } from 'socket.io-client';
+import { API_URL } from './api';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 const SOCKET_URL = new URL(API_URL).origin;
 
 let socket = null;
@@ -41,7 +41,7 @@ export function connectSocket(role, userId) {
     return socket;
   }
   socket = io(SOCKET_URL, {
-    query: { role, userId: userId || '' },
+    withCredentials: true,
     transports: ['websocket', 'polling'],
     reconnection: true,
     reconnectionAttempts: Infinity,

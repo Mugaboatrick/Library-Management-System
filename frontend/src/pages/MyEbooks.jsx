@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import UserLayout from '../components/layout/UserLayout';
 import { ebookService, borrowService, publicUrl } from '../services';
 import offlineCache from '../services/offlineCache';
-import { authStorage } from '../services/authStorage';
-import { toast } from 'react-toastify';
+import { notifications as toast } from '../utils/notifications';
 import SubjectCover from '../components/common/SubjectCover';
 import { accessModeBadge, canReadNow } from '../utils/ebookAccess';
 
 const MyEbooks = () => {
+  const navigate = useNavigate();
   const [ebooks, setEbooks] = useState([]);
+  const [openingId, setOpeningId] = useState(null);
   const [borrowedIds, setBorrowedIds] = useState(new Set());
   const [downloadedIds, setDownloadedIds] = useState(new Set());
   const [loadingIds, setLoadingIds] = useState(new Set());
@@ -40,11 +41,28 @@ const MyEbooks = () => {
 
   useEffect(() => { load(); }, []);
 
+  const openReader = async (eb) => {
+    if (openingId) return;
+    const cached = downloadedIds.has(eb.id);
+    if (cached) {
+      navigate(`/reader/${eb.id}`);
+      return;
+    }
+    setOpeningId(eb.id);
+    try {
+      const res = await ebookService.readSession(eb.id);
+      navigate(`/reader/${eb.id}?rt=${encodeURIComponent(res.data.token)}`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'You are not authorized to read this e-book.');
+    } finally {
+      setOpeningId(null);
+    }
+  };
+
   const downloadBook = async (id, title) => {
     setLoadingIds(prev => new Set(prev).add(id));
     try {
-      const token = authStorage.getToken();
-      await offlineCache.save(id, title, `${ebookService.download(id)}?token=${token}`);
+      await offlineCache.save(id, title, ebookService.download(id));
       setDownloadedIds(prev => new Set(prev).add(id));
       toast.success('Book saved to this device — readable offline');
     } catch (err) {
@@ -63,7 +81,7 @@ const MyEbooks = () => {
   return (
     <UserLayout>
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-800">My E-Books</h1>
+        <h1 className="text-2xl font-bold text-gray-800">My E-books</h1>
         <p className="text-gray-500 text-sm">Access digital learning resources online</p>
       </div>
 
@@ -112,7 +130,7 @@ const MyEbooks = () => {
                     <span className={`px-2 py-0.5 rounded text-xs font-medium ${b.className}`} title={b.hint}>{b.label}</span>
                   ); })()}
                 </div>
-                <p className="text-xs text-gray-400 mt-2">{(eb.file_size / 1024 / 1024).toFixed(1)} MB</p>
+                <p className="text-xs text-gray-500 mt-2">{(eb.file_size / 1024 / 1024).toFixed(1)} MB</p>
                 {canReadNow(eb, isBorrowed) ? (
                   isBorrowed && Number(eb.is_protected) !== 1 ? (
                     downloadedIds.has(eb.id) ? (
@@ -129,9 +147,14 @@ const MyEbooks = () => {
                       </button>
                     )
                   ) : (
-                    <Link to={`/reader/${eb.id}`} className="mt-4 px-4 py-2 bg-primary-600 text-white rounded-lg text-sm text-center hover:bg-primary-700">
-                      Read Now
-                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => openReader(eb)}
+                      disabled={openingId === eb.id}
+                      className="mt-4 px-4 py-2 bg-primary-600 text-white rounded-lg text-sm text-center hover:bg-primary-700 disabled:opacity-60"
+                    >
+                      {openingId === eb.id ? 'Opening...' : 'Read Online'}
+                    </button>
                   )
                 ) : (
                   <span className="mt-4 px-4 py-2 bg-blue-50 text-blue-700 rounded-lg text-sm text-center cursor-default">
@@ -142,7 +165,7 @@ const MyEbooks = () => {
             </div>
             );
           })}
-          {filtered.length === 0 && <div className="col-span-full text-center py-12 text-gray-400">No e-books available</div>}
+          {filtered.length === 0 && <div className="col-span-full text-center py-12 text-gray-500">No authorized e-books are currently available in your account. E-books appear here once you have been given access or have borrowed them. Browse the Books page to discover and borrow e-books.</div>}
         </div>
       )}
     </UserLayout>
