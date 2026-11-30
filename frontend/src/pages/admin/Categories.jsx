@@ -5,6 +5,7 @@ import { categoryService, languageService } from '../../services';
 import { notifications as toast } from '../../utils/notifications';
 import { ChevronDown, ChevronUp, Languages as LanguagesIcon, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useNotifications } from '../../context/NotificationContext';
+import { useAuth } from '../../context/AuthContext';
 
 const LEVELS = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
 const LEVEL_COLORS = {
@@ -18,6 +19,7 @@ const LEVEL_COLORS = {
 
 const AdminCategories = () => {
   const { confirm } = useNotifications();
+  const { isSuperAdmin } = useAuth();
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState(null);
@@ -312,6 +314,11 @@ const AdminCategories = () => {
                           {language.code && <span className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-2xs uppercase text-gray-600">{language.code}</span>}
                         </div>
                         {language.description && <p className="mt-1 truncate text-xs text-gray-500" title={language.description}>{language.description}</p>}
+                        {isSuperAdmin && (
+                          <p className="mt-1 text-xs text-gray-500">
+                            Owner: {language.owner_admin_name || (language.owner_admin_id ? `Former admin #${language.owner_admin_id}` : 'Unassigned historical record')}
+                          </p>
+                        )}
                       </div>
                       <span className={`shrink-0 rounded-full px-2 py-0.5 text-2xs font-semibold ${active ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
                         {active ? 'Active' : 'Inactive'}
@@ -371,6 +378,11 @@ const AdminCategories = () => {
                       <span className="px-1.5 py-0.5 bg-gray-100 text-gray-600 rounded text-2xs font-mono uppercase">{cat.code}</span>
                     </div>
                     {cat.description && <p className="text-xs text-gray-500 truncate">{cat.description}</p>}
+                    {isSuperAdmin && (
+                      <p className="text-xs text-gray-500">
+                        Owner: {cat.owner_admin_name || (cat.owner_admin_id ? `Former admin #${cat.owner_admin_id}` : 'Unassigned historical record')}
+                      </p>
+                    )}
                   </div>
                   <span className="px-2 py-0.5 bg-primary-100 text-primary-700 rounded-full text-xs font-medium">{totalSubjects} subjects</span>
                 </div>

@@ -4,6 +4,7 @@ import { educationService } from '../../services';
 import { notifications as toast } from '../../utils/notifications';
 import { ChevronRight, GraduationCap, Plus, Wrench, X } from 'lucide-react';
 import { useNotifications } from '../../context/NotificationContext';
+import { useAuth } from '../../context/AuthContext';
 
 const inputCls =
   'w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-green-500';
@@ -27,6 +28,7 @@ const emptyForm = {
 // control and structure configuration in one place.
 const EducationManager = ({ children, onChanged }) => {
   const { confirm } = useNotifications();
+  const { isSuperAdmin } = useAuth();
   const [categories, setCategories] = useState([]);
   const [classes, setClasses] = useState([]);
   const [combinations, setCombinations] = useState([]);
@@ -40,6 +42,8 @@ const EducationManager = ({ children, onChanged }) => {
   const [editing, setEditing] = useState(null); // { kind, mode, record }
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const ownerLabel = (record) => record.owner_admin_name
+    || (record.owner_admin_id ? `Admin #${record.owner_admin_id}` : 'Unassigned historical record');
 
   const load = async () => {
     setLoading(true);
@@ -273,6 +277,7 @@ const EducationManager = ({ children, onChanged }) => {
                   </div>
                 </div>
                 {cls.description && <p className="text-xs text-gray-500 mt-0.5">{cls.description}</p>}
+                {isSuperAdmin && <p className="mt-0.5 text-xs text-gray-500">Owner: {ownerLabel(cls)}</p>}
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   {clsCombos.map((combo) => (
                     <span
@@ -280,6 +285,7 @@ const EducationManager = ({ children, onChanged }) => {
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-xs text-gray-700"
                     >
                       {combo.name} · {Number(combo.student_count || 0)} student{Number(combo.student_count || 0) === 1 ? '' : 's'}
+                      {isSuperAdmin && ` · Owner: ${ownerLabel(combo)}`}
                       <button
                         type="button"
                         onClick={() => openEdit('combination', combo)}
@@ -337,6 +343,7 @@ const EducationManager = ({ children, onChanged }) => {
                   </div>
                 </div>
                 {lvl.description && <p className="text-xs text-gray-500 mt-0.5">{lvl.description}</p>}
+                {isSuperAdmin && <p className="mt-0.5 text-xs text-gray-500">Owner: {ownerLabel(lvl)}</p>}
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   {levelPrograms.map((prog) => (
                     <span
@@ -344,6 +351,7 @@ const EducationManager = ({ children, onChanged }) => {
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-purple-200 text-xs text-gray-700"
                     >
                       {prog.name}{prog.code ? ` · ${prog.code}` : ''} · {Number(prog.student_count || 0)} student{Number(prog.student_count || 0) === 1 ? '' : 's'}
+                      {isSuperAdmin && ` · Owner: ${ownerLabel(prog)}`}
                       <button
                         type="button"
                         onClick={() => openEdit('program', prog)}
@@ -451,6 +459,7 @@ const EducationManager = ({ children, onChanged }) => {
                         </Chip>
                       </span>
                       {cat.description && <span className="block text-xs text-gray-500 mt-0.5">{cat.description}</span>}
+                      {isSuperAdmin && <span className="block text-xs text-gray-500">Owner: {ownerLabel(cat)}</span>}
                       <span className="block mt-1.5 text-xs font-semibold text-gray-600">
                         {childWord} · {categoryStudentCount} student{categoryStudentCount === 1 ? '' : 's'}
                       </span>

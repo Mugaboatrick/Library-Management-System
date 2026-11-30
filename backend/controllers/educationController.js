@@ -1,20 +1,31 @@
 const { pool } = require('../config/db');
 const { adminOwnerId, adminOwnerScope } = require('../utils/dataOwnership');
+const { isConfirmedSuperAdmin } = require('../utils/userRoles');
 
 const ownerScope = (req, ownerColumn) => adminOwnerScope(req.user, ownerColumn);
+const ownerSelect = (req) => isConfirmedSuperAdmin(req.user)
+  ? `, CONCAT(owner.first_name, ' ', owner.last_name) AS owner_admin_name,
+       owner.role AS owner_admin_role`
+  : '';
+const ownerJoin = (req, ownerColumn) => isConfirmedSuperAdmin(req.user)
+  ? `LEFT JOIN users owner ON owner.id = ${ownerColumn}`
+  : '';
 const sameOwner = (first, second) => (
   first == null ? second == null : second != null && Number(first) === Number(second)
 );
 
-const getAssignedStudentCount = async (column, id, db = pool) => {
+const getAssignedStudentCount = async (column, id, ownerId, db = pool) => {
   const [rows] = await db.query(
     `SELECT COUNT(DISTINCT assigned.user_id) AS cnt
      FROM (
-       SELECT user_id FROM student_educational_assignment WHERE ${column} = ?
+       SELECT assignment.user_id
+       FROM student_educational_assignment assignment
+       JOIN users assigned_user ON assigned_user.id = assignment.user_id
+       WHERE assignment.${column} = ? AND assigned_user.owner_admin_id <=> ?
        UNION ALL
-       SELECT id AS user_id FROM users WHERE ${column} = ?
+       SELECT id AS user_id FROM users WHERE ${column} = ? AND owner_admin_id <=> ?
      ) assigned`,
-    [id, id]
+    [id, ownerId, id, ownerId]
   );
   return Number(rows[0]?.cnt || 0);
 };
@@ -27,12 +38,14 @@ exports.listEducationalCategories = async (req, res) => {
   try {
     const scope = ownerScope(req, 'ec.owner_admin_id');
     const [rows] = await pool.query(
-      `SELECT ec.id, ec.name, ec.pathway, ec.description, ec.created_at,
+      `SELECT ec.id, ec.name, ec.pathway, ec.description, ec.created_at, ec.owner_admin_id
+              ${ownerSelect(req)},
               (SELECT COUNT(*) FROM users u
                WHERE u.role = 'STUDENT' AND u.status <> 'GRADUATED'
                  AND u.educational_category_id = ec.id
                  AND u.owner_admin_id <=> ec.owner_admin_id) AS student_count
        FROM educational_categories ec
+       ${ownerJoin(req, 'ec.owner_admin_id')}
        ${scope.clause ? `WHERE ${scope.clause}` : ''}
        ORDER BY ec.id`,
       scope.params
@@ -121,15 +134,18 @@ exports.updateEducationalCategory = async (req, res) => {
     // kind of category and strand student assignments, so refuse it while any
     // structure or student still depends on this category.
     if (pathway) {
-      const [current] = await pool.query('SELECT pathway FROM educational_categories WHERE id = ?', [id]);
-      if (current[0].pathway !== pathway) {
+      if (exist[0].pathway !== pathway) {
         const [classCount] = await pool.query(
-          'SELECT COUNT(*) AS cnt FROM secondary_classes WHERE educational_category_id = ?', [id]
+          `SELECT COUNT(*) AS cnt FROM secondary_classes
+           WHERE educational_category_id = ? AND owner_admin_id <=> ?`,
+          [id, exist[0].owner_admin_id]
         );
         const [levelCount] = await pool.query(
-          'SELECT COUNT(*) AS cnt FROM vocational_levels WHERE educational_category_id = ?', [id]
+          `SELECT COUNT(*) AS cnt FROM vocational_levels
+           WHERE educational_category_id = ? AND owner_admin_id <=> ?`,
+          [id, exist[0].owner_admin_id]
         );
-        const assignedCount = await getAssignedStudentCount('educational_category_id', id);
+        const assignedCount = await getAssignedStudentCount('educational_category_id', id, exist[0].owner_admin_id);
         if (classCount[0].cnt || levelCount[0].cnt || assignedCount) {
           return res.status(400).json({
             success: false,
@@ -167,7 +183,7 @@ exports.deleteEducationalCategory = async (req, res) => {
     const scope = ownerScope(req, 'owner_admin_id');
 
     const [exist] = await pool.query(
-      `SELECT id, name FROM educational_categories
+      `SELECT id, name, owner_admin_id FROM educational_categories
        WHERE id = ? ${scope.clause ? `AND ${scope.clause}` : ''}`,
       [id, ...scope.params]
     );
@@ -176,10 +192,14 @@ exports.deleteEducationalCategory = async (req, res) => {
     }
 
     const [classCount] = await pool.query(
-      'SELECT COUNT(*) AS cnt FROM secondary_classes WHERE educational_category_id = ?', [id]
+      `SELECT COUNT(*) AS cnt FROM secondary_classes
+       WHERE educational_category_id = ? AND owner_admin_id <=> ?`,
+      [id, exist[0].owner_admin_id]
     );
     const [levelCount] = await pool.query(
-      'SELECT COUNT(*) AS cnt FROM vocational_levels WHERE educational_category_id = ?', [id]
+      `SELECT COUNT(*) AS cnt FROM vocational_levels
+       WHERE educational_category_id = ? AND owner_admin_id <=> ?`,
+      [id, exist[0].owner_admin_id]
     );
     if (Number(classCount[0].cnt) + Number(levelCount[0].cnt) > 0) {
       return res.status(400).json({
@@ -188,7 +208,7 @@ exports.deleteEducationalCategory = async (req, res) => {
       });
     }
 
-    const assignedCount = await getAssignedStudentCount('educational_category_id', id);
+    const assignedCount = await getAssignedStudentCount('educational_category_id', id, exist[0].owner_admin_id);
     if (assignedCount > 0) {
       return res.status(400).json({
         success: false,
@@ -224,6 +244,7 @@ exports.listSecondaryClasses = async (req, res) => {
     const scope = ownerScope(req, 'sc.owner_admin_id');
     const [rows] = await pool.query(
       `SELECT sc.id, sc.educational_category_id, sc.name, sc.description, ec.name AS category_name,
+              sc.owner_admin_id${ownerSelect(req)},
               (SELECT COUNT(*) FROM users u
                WHERE u.role = 'STUDENT' AND u.status <> 'GRADUATED'
                  AND u.secondary_class_id = sc.id
@@ -232,6 +253,7 @@ exports.listSecondaryClasses = async (req, res) => {
        JOIN educational_categories ec
          ON sc.educational_category_id = ec.id
         AND ec.owner_admin_id <=> sc.owner_admin_id
+        ${ownerJoin(req, 'sc.owner_admin_id')}
        ${scope.clause ? `WHERE ${scope.clause}` : ''}
        ORDER BY sc.name`,
       scope.params
@@ -270,11 +292,11 @@ exports.addSecondaryClass = async (req, res) => {
     if (cat.length === 0) {
       return res.status(404).json({ success: false, message: 'Educational category not found' });
     }
-    if (cat[0].pathway !== 'SECONDARY') {
-      return res.status(400).json({ success: false, message: 'Secondary classes only belong to Secondary Education category' });
-    }
     if (!sameOwner(cat[0].owner_admin_id, ownerId)) {
       return res.status(404).json({ success: false, message: 'Educational category not found' });
+    }
+    if (cat[0].pathway !== 'SECONDARY') {
+      return res.status(400).json({ success: false, message: 'Secondary classes only belong to Secondary Education category' });
     }
 
     const [existing] = await pool.query(
@@ -328,17 +350,6 @@ exports.updateSecondaryClass = async (req, res) => {
     }
 
     const nextCategoryId = educational_category_id || exist[0].educational_category_id;
-    if (className) {
-      const [duplicate] = await pool.query(
-        `SELECT id FROM secondary_classes
-         WHERE educational_category_id = ? AND name = ? AND id <> ?`,
-        [nextCategoryId, className, id]
-      );
-      if (duplicate.length > 0) {
-        return res.status(409).json({ success: false, message: 'A class with this name already exists' });
-      }
-    }
-
     if (educational_category_id) {
       const [cat] = await pool.query(
         'SELECT pathway, owner_admin_id FROM educational_categories WHERE id = ?',
@@ -347,11 +358,22 @@ exports.updateSecondaryClass = async (req, res) => {
       if (cat.length === 0) {
         return res.status(404).json({ success: false, message: 'Educational category not found' });
       }
+      if (!sameOwner(cat[0].owner_admin_id, exist[0].owner_admin_id)) {
+        return res.status(404).json({ success: false, message: 'Educational category not found' });
+      }
       if (cat[0].pathway !== 'SECONDARY') {
         return res.status(400).json({ success: false, message: 'Secondary classes only belong to Secondary Education category' });
       }
-      if (!sameOwner(cat[0].owner_admin_id, exist[0].owner_admin_id)) {
-        return res.status(404).json({ success: false, message: 'Educational category not found' });
+    }
+    if (className) {
+      const [duplicate] = await pool.query(
+        `SELECT id FROM secondary_classes
+         WHERE educational_category_id = ? AND name = ? AND id <> ?
+           AND owner_admin_id <=> ?`,
+        [nextCategoryId, className, id, exist[0].owner_admin_id]
+      );
+      if (duplicate.length > 0) {
+        return res.status(409).json({ success: false, message: 'A class with this name already exists' });
       }
     }
 
@@ -386,7 +408,7 @@ exports.deleteSecondaryClass = async (req, res) => {
     const scope = ownerScope(req, 'owner_admin_id');
 
     const [exist] = await pool.query(
-      `SELECT id, name FROM secondary_classes
+      `SELECT id, name, owner_admin_id FROM secondary_classes
        WHERE id = ? ${scope.clause ? `AND ${scope.clause}` : ''}`,
       [id, ...scope.params]
     );
@@ -396,7 +418,9 @@ exports.deleteSecondaryClass = async (req, res) => {
 
     // Check if any academic combinations or student assignments exist
     const [combos] = await pool.query(
-      'SELECT COUNT(*) AS cnt FROM academic_combinations WHERE secondary_class_id = ?', [id]
+      `SELECT COUNT(*) AS cnt FROM academic_combinations
+       WHERE secondary_class_id = ? AND owner_admin_id <=> ?`,
+      [id, exist[0].owner_admin_id]
     );
     if (combos[0].cnt > 0) {
       return res.status(400).json({
@@ -404,7 +428,7 @@ exports.deleteSecondaryClass = async (req, res) => {
         message: `Cannot delete: ${combos[0].cnt} academic combination(s) are assigned to this class`
       });
     }
-    const assignedCount = await getAssignedStudentCount('secondary_class_id', id);
+    const assignedCount = await getAssignedStudentCount('secondary_class_id', id, exist[0].owner_admin_id);
     if (assignedCount > 0) {
       return res.status(400).json({
         success: false,
@@ -441,7 +465,8 @@ exports.listAcademicCombinations = async (req, res) => {
     const scope = ownerScope(req, 'ac.owner_admin_id');
 
     let query = `
-      SELECT ac.id, ac.secondary_class_id, ac.name, ac.description,
+      SELECT ac.id, ac.secondary_class_id, ac.name, ac.description, ac.owner_admin_id
+             ${ownerSelect(req)},
              sc.name AS class_name, ec.name AS category_name,
              (SELECT COUNT(*) FROM users u
               WHERE u.role = 'STUDENT' AND u.status <> 'GRADUATED'
@@ -454,6 +479,7 @@ exports.listAcademicCombinations = async (req, res) => {
       JOIN educational_categories ec
         ON sc.educational_category_id = ec.id
        AND ec.owner_admin_id <=> sc.owner_admin_id
+      ${ownerJoin(req, 'ac.owner_admin_id')}
     `;
     const filters = [];
     const params = [...scope.params];
@@ -501,11 +527,11 @@ exports.addAcademicCombination = async (req, res) => {
     if (sc.length === 0) {
       return res.status(404).json({ success: false, message: 'Secondary class not found' });
     }
-    if (sc[0].pathway !== 'SECONDARY') {
-      return res.status(400).json({ success: false, message: 'Academic combinations only belong to Secondary classes' });
-    }
     if (!sameOwner(sc[0].owner_admin_id, ownerId)) {
       return res.status(404).json({ success: false, message: 'Secondary class not found' });
+    }
+    if (sc[0].pathway !== 'SECONDARY') {
+      return res.status(400).json({ success: false, message: 'Academic combinations only belong to Secondary classes' });
     }
 
     const [existing] = await pool.query(
@@ -563,11 +589,11 @@ exports.updateAcademicCombination = async (req, res) => {
       if (sc.length === 0) {
         return res.status(404).json({ success: false, message: 'Secondary class not found' });
       }
-      if (sc[0].pathway !== 'SECONDARY') {
-        return res.status(400).json({ success: false, message: 'Academic combinations only belong to Secondary classes' });
-      }
       if (!sameOwner(sc[0].owner_admin_id, exist[0].owner_admin_id)) {
         return res.status(404).json({ success: false, message: 'Secondary class not found' });
+      }
+      if (sc[0].pathway !== 'SECONDARY') {
+        return res.status(400).json({ success: false, message: 'Academic combinations only belong to Secondary classes' });
       }
     }
 
@@ -610,7 +636,7 @@ exports.deleteAcademicCombination = async (req, res) => {
     const scope = ownerScope(req, 'owner_admin_id');
 
     const [exist] = await pool.query(
-      `SELECT id, name FROM academic_combinations
+      `SELECT id, name, owner_admin_id FROM academic_combinations
        WHERE id = ? ${scope.clause ? `AND ${scope.clause}` : ''}`,
       [id, ...scope.params]
     );
@@ -619,7 +645,7 @@ exports.deleteAcademicCombination = async (req, res) => {
     }
 
     // Check if any students are assigned this combination
-    const assignedCount = await getAssignedStudentCount('academic_combination_id', id);
+    const assignedCount = await getAssignedStudentCount('academic_combination_id', id, exist[0].owner_admin_id);
     if (assignedCount > 0) {
       return res.status(400).json({
         success: false,
@@ -655,6 +681,7 @@ exports.listVocationalLevels = async (req, res) => {
     const scope = ownerScope(req, 'vl.owner_admin_id');
     const [rows] = await pool.query(
       `SELECT vl.id, vl.educational_category_id, vl.name, vl.description, ec.name AS category_name,
+              vl.owner_admin_id${ownerSelect(req)},
               (SELECT COUNT(*) FROM users u
                WHERE u.role = 'STUDENT' AND u.status <> 'GRADUATED'
                  AND u.vocational_level_id = vl.id
@@ -663,6 +690,7 @@ exports.listVocationalLevels = async (req, res) => {
        JOIN educational_categories ec
          ON vl.educational_category_id = ec.id
         AND ec.owner_admin_id <=> vl.owner_admin_id
+        ${ownerJoin(req, 'vl.owner_admin_id')}
        ${scope.clause ? `WHERE ${scope.clause}` : ''}
        ORDER BY vl.name`,
       scope.params
@@ -697,11 +725,11 @@ exports.addVocationalLevel = async (req, res) => {
     if (cat.length === 0) {
       return res.status(404).json({ success: false, message: 'Educational category not found' });
     }
-    if (cat[0].pathway !== 'VOCATIONAL') {
-      return res.status(400).json({ success: false, message: 'Vocational levels only belong to Technical & Vocational Education category' });
-    }
     if (!sameOwner(cat[0].owner_admin_id, ownerId)) {
       return res.status(404).json({ success: false, message: 'Educational category not found' });
+    }
+    if (cat[0].pathway !== 'VOCATIONAL') {
+      return res.status(400).json({ success: false, message: 'Vocational levels only belong to Technical & Vocational Education category' });
     }
 
     const [existing] = await pool.query(
@@ -755,11 +783,11 @@ exports.updateVocationalLevel = async (req, res) => {
       if (cat.length === 0) {
         return res.status(404).json({ success: false, message: 'Educational category not found' });
       }
-      if (cat[0].pathway !== 'VOCATIONAL') {
-        return res.status(400).json({ success: false, message: 'Vocational levels only belong to Technical & Vocational Education category' });
-      }
       if (!sameOwner(cat[0].owner_admin_id, exist[0].owner_admin_id)) {
         return res.status(404).json({ success: false, message: 'Educational category not found' });
+      }
+      if (cat[0].pathway !== 'VOCATIONAL') {
+        return res.status(400).json({ success: false, message: 'Vocational levels only belong to Technical & Vocational Education category' });
       }
     }
     if (name && name.trim()) {
@@ -801,7 +829,7 @@ exports.deleteVocationalLevel = async (req, res) => {
     const scope = ownerScope(req, 'owner_admin_id');
 
     const [exist] = await pool.query(
-      `SELECT id, name FROM vocational_levels
+      `SELECT id, name, owner_admin_id FROM vocational_levels
        WHERE id = ? ${scope.clause ? `AND ${scope.clause}` : ''}`,
       [id, ...scope.params]
     );
@@ -811,7 +839,9 @@ exports.deleteVocationalLevel = async (req, res) => {
 
     // Check if any programs or student assignments exist
     const [programs] = await pool.query(
-      'SELECT COUNT(*) AS cnt FROM vocational_programs WHERE vocational_level_id = ?', [id]
+      `SELECT COUNT(*) AS cnt FROM vocational_programs
+       WHERE vocational_level_id = ? AND owner_admin_id <=> ?`,
+      [id, exist[0].owner_admin_id]
     );
     if (programs[0].cnt > 0) {
       return res.status(400).json({
@@ -819,7 +849,7 @@ exports.deleteVocationalLevel = async (req, res) => {
         message: `Cannot delete: ${programs[0].cnt} program(s) are assigned to this level`
       });
     }
-    const assignedCount = await getAssignedStudentCount('vocational_level_id', id);
+    const assignedCount = await getAssignedStudentCount('vocational_level_id', id, exist[0].owner_admin_id);
     if (assignedCount > 0) {
       return res.status(400).json({
         success: false,
@@ -856,7 +886,8 @@ exports.listVocationalPrograms = async (req, res) => {
     const scope = ownerScope(req, 'vp.owner_admin_id');
 
     let query = `
-      SELECT vp.id, vp.vocational_level_id, vp.name, vp.code, vp.description,
+      SELECT vp.id, vp.vocational_level_id, vp.name, vp.code, vp.description, vp.owner_admin_id
+             ${ownerSelect(req)},
              vl.name AS level_name, ec.name AS category_name,
              (SELECT COUNT(*) FROM users u
               WHERE u.role = 'STUDENT' AND u.status <> 'GRADUATED'
@@ -869,6 +900,7 @@ exports.listVocationalPrograms = async (req, res) => {
       JOIN educational_categories ec
         ON vl.educational_category_id = ec.id
        AND ec.owner_admin_id <=> vl.owner_admin_id
+      ${ownerJoin(req, 'vp.owner_admin_id')}
     `;
     const filters = [];
     const params = [...scope.params];
@@ -916,11 +948,11 @@ exports.addVocationalProgram = async (req, res) => {
     if (vl.length === 0) {
       return res.status(404).json({ success: false, message: 'Vocational level not found' });
     }
-    if (vl[0].pathway !== 'VOCATIONAL') {
-      return res.status(400).json({ success: false, message: 'Vocational programs only belong to vocational levels' });
-    }
     if (!sameOwner(vl[0].owner_admin_id, ownerId)) {
       return res.status(404).json({ success: false, message: 'Vocational level not found' });
+    }
+    if (vl[0].pathway !== 'VOCATIONAL') {
+      return res.status(400).json({ success: false, message: 'Vocational programs only belong to vocational levels' });
     }
 
     const [existing] = await pool.query(
@@ -978,11 +1010,11 @@ exports.updateVocationalProgram = async (req, res) => {
       if (vl.length === 0) {
         return res.status(404).json({ success: false, message: 'Vocational level not found' });
       }
-      if (vl[0].pathway !== 'VOCATIONAL') {
-        return res.status(400).json({ success: false, message: 'Vocational programs only belong to vocational levels' });
-      }
       if (!sameOwner(vl[0].owner_admin_id, exist[0].owner_admin_id)) {
         return res.status(404).json({ success: false, message: 'Vocational level not found' });
+      }
+      if (vl[0].pathway !== 'VOCATIONAL') {
+        return res.status(400).json({ success: false, message: 'Vocational programs only belong to vocational levels' });
       }
     }
 
@@ -1026,7 +1058,7 @@ exports.deleteVocationalProgram = async (req, res) => {
     const scope = ownerScope(req, 'owner_admin_id');
 
     const [exist] = await pool.query(
-      `SELECT id, name FROM vocational_programs
+      `SELECT id, name, owner_admin_id FROM vocational_programs
        WHERE id = ? ${scope.clause ? `AND ${scope.clause}` : ''}`,
       [id, ...scope.params]
     );
@@ -1035,7 +1067,7 @@ exports.deleteVocationalProgram = async (req, res) => {
     }
 
     // Check if any students are assigned this program
-    const assignedCount = await getAssignedStudentCount('vocational_program_id', id);
+    const assignedCount = await getAssignedStudentCount('vocational_program_id', id, exist[0].owner_admin_id);
     if (assignedCount > 0) {
       return res.status(400).json({
         success: false,

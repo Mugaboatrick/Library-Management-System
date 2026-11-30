@@ -15,14 +15,18 @@ const clean = (value) => (typeof value === 'string' ? value.trim() : '');
 
 // Resolve whichever value a client sends (display name or short code) to the
 // managed category record. E-book rows store the display name in `section`.
-async function resolveCategory(value) {
+async function resolveCategory(value, user, ownerAdminId) {
   const raw = clean(value);
   if (!raw) return null;
+  const ownerScope = ownerAdminId === undefined
+    ? adminOwnerScope(user, 'c.owner_admin_id')
+    : { clause: 'c.owner_admin_id <=> ?', params: [ownerAdminId] };
   const [rows] = await pool.query(
-    `SELECT id, name, code FROM categories
-     WHERE LOWER(TRIM(name)) = LOWER(?) OR UPPER(TRIM(code)) = UPPER(?)
+    `SELECT c.id, c.name, c.code FROM categories c
+     WHERE (LOWER(TRIM(c.name)) = LOWER(?) OR UPPER(TRIM(c.code)) = UPPER(?))
+     ${ownerScope.clause ? `AND ${ownerScope.clause}` : ''}
      LIMIT 1`,
-    [raw, raw]
+    [raw, raw, ...ownerScope.params]
   );
   return rows[0] || null;
 }
@@ -30,19 +34,18 @@ async function resolveCategory(value) {
 // The Subject dropdown is driven by the chosen Category, so the API must
 // enforce the same relationship. An empty subject stays allowed for legacy
 // rows and categories that do not have subjects configured yet.
-async function validateCategorySubject(section, subject) {
+async function validateCategorySubject(section, subject, user, ownerAdminId) {
   const subjectName = clean(subject);
-  if (!subjectName) return null;
-
   const sectionName = clean(section);
   if (!sectionName) {
-    return { message: 'Select a category before choosing a subject.' };
+    return subjectName ? { message: 'Select a category before choosing a subject.' } : null;
   }
 
-  const category = await resolveCategory(sectionName);
+  const category = await resolveCategory(sectionName, user, ownerAdminId);
   if (!category) {
     return { message: `The category "${sectionName}" does not exist.` };
   }
+  if (!subjectName) return null;
 
   const [rows] = await pool.query(
     `SELECT id FROM subjects
@@ -127,7 +130,7 @@ exports.uploadEbook = async (req, res) => {
 
     const sectionName = clean(section);
     const subjectName = clean(subject);
-    const relationError = await validateCategorySubject(sectionName, subjectName);
+    const relationError = await validateCategorySubject(sectionName, subjectName, req.user);
     if (relationError) {
       return res.status(400).json({ success: false, message: relationError.message });
     }
@@ -463,7 +466,7 @@ exports.updateEbook = async (req, res) => {
 
     const ownerScope = adminOwnerScope(req.user, 'uploaded_by');
     const [exist] = await pool.query(
-      `SELECT id, section, subject FROM ebooks WHERE id = ?
+      `SELECT id, section, subject, uploaded_by FROM ebooks WHERE id = ?
        ${ownerScope.clause ? `AND ${ownerScope.clause}` : ''}`,
       [id, ...ownerScope.params]
     );
@@ -479,7 +482,12 @@ exports.updateEbook = async (req, res) => {
       clean(current.section).toLowerCase() === nextSection.toLowerCase()
       && clean(current.subject).toLowerCase() === nextSubject.toLowerCase();
     if (!pairUnchanged) {
-      const relationError = await validateCategorySubject(nextSection, nextSubject);
+      const relationError = await validateCategorySubject(
+        nextSection,
+        nextSubject,
+        req.user,
+        current.uploaded_by
+      );
       if (relationError) {
         return res.status(400).json({ success: false, message: relationError.message });
       }

@@ -6,6 +6,8 @@ import ExportButtons from '../../components/admin/ExportButtons';
 import { dearBookClubService } from '../../services';
 import { notifications as toast } from '../../utils/notifications';
 import { useNotifications } from '../../context/NotificationContext';
+import { useAuth } from '../../context/AuthContext';
+import { isSuperAdmin } from '../../utils/userRoles';
 import { buildPdf, downloadExcel, fmtDay, printDocument } from '../../utils/exportUtils';
 import { BRAND } from '../../config/branding';
 import {
@@ -66,6 +68,8 @@ const CountTile = ({ label, count, Icon, tone }) => (
 );
 
 const DearBookClub = () => {
+  const { user } = useAuth();
+  const showOwners = isSuperAdmin(user);
   const { category: categoryParam } = useParams();
   const navigate = useNavigate();
   const { confirm } = useNotifications();
@@ -204,6 +208,9 @@ const DearBookClub = () => {
     favorite_genre: row.favorite_genre || 'Not specified',
     joined_at: dateValue(row.joined_at),
     status: humanStatus(row.status),
+    ...(showOwners ? {
+      created_by: row.owner_admin_name || (row.owner_admin_id ? `Former admin #${row.owner_admin_id}` : 'Unassigned historical record')
+    } : {}),
     completed_at: dateValue(row.completed_at),
     transferred_at: dateValue(row.transferred_at),
     transfer_reason: row.transfer_reason || ''
@@ -216,6 +223,7 @@ const DearBookClub = () => {
     { key: 'favorite_genre', header: 'Favorite Genre', width: 18 },
     { key: 'joined_at', header: 'Date Joined', width: 14 },
     { key: 'status', header: 'Status', width: 13 },
+    ...(showOwners ? [{ key: 'created_by', header: 'Created By', width: 24 }] : []),
     { key: 'completed_at', header: 'Completed Date', width: 15 },
     { key: 'transferred_at', header: 'Transfer Date', width: 15 },
     { key: 'transfer_reason', header: 'Transfer Notes', width: 30 }
@@ -612,7 +620,7 @@ const DearBookClub = () => {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="min-w-[1460px] w-full text-left text-sm">
+              <table className={`w-full text-left text-sm ${showOwners ? 'min-w-[1610px]' : 'min-w-[1460px]'}`}>
                 <thead className="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500 dark:bg-slate-800 dark:text-gray-400">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Club Student ID</th>
@@ -622,6 +630,7 @@ const DearBookClub = () => {
                     <th className="px-4 py-3 font-semibold">Favorite Genre</th>
                     <th className="px-4 py-3 font-semibold">Date Joined</th>
                     <th className="px-4 py-3 font-semibold">Status</th>
+                    {showOwners && <th className="px-4 py-3 font-semibold">Created By</th>}
                     <th className="px-4 py-3 font-semibold">Completed Date</th>
                     <th className="px-4 py-3 font-semibold">Transfer Date</th>
                     <th className="px-4 py-3 font-semibold">Transfer Notes</th>
@@ -643,6 +652,11 @@ const DearBookClub = () => {
                       <td className="px-4 py-3">
                         <span className={`inline-flex rounded-full px-2 py-1 text-[10px] font-bold ring-1 ${statusClass[member.status] || ''}`}>{humanStatus(member.status)}</span>
                       </td>
+                      {showOwners && (
+                        <td className="px-4 py-3 text-gray-700 dark:text-gray-300">
+                          {member.owner_admin_name || (member.owner_admin_id ? `Former admin #${member.owner_admin_id}` : 'Unassigned historical record')}
+                        </td>
+                      )}
                       <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{dateValue(member.completed_at)}</td>
                       <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{dateValue(member.transferred_at)}</td>
                       <td className="max-w-[220px] whitespace-pre-wrap break-words px-4 py-3 text-gray-700 dark:text-gray-300">{member.transfer_reason || '—'}</td>

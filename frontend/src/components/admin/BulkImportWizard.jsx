@@ -3,7 +3,11 @@ import Modal from '../common/Modal';
 import * as XLSX from 'xlsx';
 import { bookService, categoryService, educationService, languageService, shelfLocationService } from '../../services';
 import { downloadBookImportTemplate, BOOK_IMPORT_SHEET_NAME } from '../../utils/bookImportTemplate';
-import { renderBarcodeDataUrl, downloadBarcodeImage } from '../../utils/barcode';
+import {
+  renderBarcodeLabelBarsDataUrl,
+  downloadBarcodeImage,
+  printBarcodeLabels
+} from '../../utils/barcode';
 import { notifications as toast } from '../../utils/notifications';
 
 const WIZARD_STEPS = ['Upload', 'Validation', 'Preview', 'Import', 'Results'];
@@ -393,13 +397,16 @@ const BulkImportWizard = ({ open, onClose, onCompleted, managedCats = [] }) => {
             author: book.author,
             category: book.category,
             copy_id: copy.id,
+            code: copy.copy_code,
             copy_code: copy.copy_code,
             barcode_payload: copy.barcode_payload,
             status: copy.status,
             dataUrl: null,
           };
           try {
-            label.dataUrl = await renderBarcodeDataUrl(String(copy.copy_code), 'CODE128');
+            // Bars only: the shared print layout draws the code as 8pt text
+            // below the symbol instead of baking a second copy into the PNG.
+            label.dataUrl = renderBarcodeLabelBarsDataUrl(String(copy.copy_code));
           } catch (err) {
             label.error = 'Barcode image could not be rendered.';
           }
@@ -417,32 +424,15 @@ const BulkImportWizard = ({ open, onClose, onCompleted, managedCats = [] }) => {
     }
   };
 
-  const printLabels = async (labelsToPrint) => {
-    if (!labelsToPrint.length) return;
-    const printWindow = window.open('', 'HopeHavenBulkBarcodes');
-    if (!printWindow) {
-      toast.error('Your browser blocked the barcode print window.');
-      return;
+  // All barcode paths use the same print helper so every label lands on its own
+  // fixed 75mm x 50mm sheet with the same safe margins and text size.
+  const printLabels = (labelsToPrint) => {
+    const ready = (labelsToPrint || []).filter((label) => label?.code && label?.dataUrl);
+    if (!ready.length) return;
+    const opened = printBarcodeLabels(ready);
+    if (!opened) {
+      toast.error('Your browser blocked the barcode print window. Allow pop-ups for this site and try again.');
     }
-    const items = labelsToPrint.map((label) => `
-      <div class="label">
-        <div class="title">${label.title || 'Untitled book'}</div>
-        <img src="${label.dataUrl}" alt="Barcode ${label.copy_code}" />
-        <div class="meta">${label.copy_code} · ${label.title || 'Untitled book'}</div>
-      </div>
-    `).join('');
-    printWindow.document.write(`<!doctype html><html><head><style>
-      @page { size: auto; margin: 8mm; }
-      body { font-family: Arial, sans-serif; margin: 0; padding: 0; color: #111; }
-      .sheet { display: grid; grid-template-columns: repeat(2, 90mm); gap: 6mm; }
-      .label { border: 1px solid #999; border-radius: 4px; padding: 3mm; text-align: center; page-break-inside: avoid; }
-      .label .title { font-size: 9px; font-weight: bold; margin-bottom: 1.5mm; }
-      .label img { width: 82mm; height: 30mm; display: block; margin: 0 auto; }
-      .label .meta { font-size: 8px; margin-top: 1.5mm; word-break: break-all; }
-    </style></head><body><div class="sheet">${items}</div></body></html>`);
-    printWindow.document.close();
-    printWindow.focus();
-    printWindow.onload = () => setTimeout(() => printWindow.print(), 250);
   };
 
   const handleDone = () => {

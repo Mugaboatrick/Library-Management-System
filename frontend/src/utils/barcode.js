@@ -21,11 +21,19 @@ const DEFAULT_OPTIONS = {
 // on paper and give the NADAMOO BUR3072 enough quiet zone and bar height. The
 // human-readable value is drawn separately underneath by the UI/print layout so
 // the label is not duplicated inside the image.
+//
+// At the 62mm print width below, a normal 12-character copy code renders with
+// roughly 0.33mm modules, ~3.3mm quiet zones and ~16.6mm bar height. It is the
+// PAPER that is fixed at 75mm x 50mm; the symbol is deliberately smaller.
 const LABEL_OPTIONS = {
   width: 4,
   height: 120,
   displayValue: false,
-  margin: 40
+  margin: 0,
+  marginTop: 0,
+  marginBottom: 0,
+  marginLeft: 40,
+  marginRight: 40
 };
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
@@ -87,7 +95,7 @@ const composeBarcodeLabelsCanvas = async (labels) => {
   const images = await Promise.all(items.map((label) => loadImage(label.dataUrl)));
   const padding = 32;
   const gap = 24;
-  const codeGap = 12;
+  const codeGap = 3;
   const fontSize = 20;
   const maxWidth = Math.max(...images.map((image) => image.naturalWidth));
   const maxHeight = Math.max(...images.map((image) => image.naturalHeight));
@@ -138,6 +146,10 @@ export const downloadBarcodeLabels = async (labels) => {
 // Opens a minimal print window containing only the requested barcode labels.
 // The caller should invoke this directly from a click so browsers allow the
 // window; the app chrome is never part of the print layout.
+//
+// Each 75mm x 50mm landscape sheet holds up to two labels. The small title and
+// human-readable copy code are printed as text; the scanned Code 128 value
+// stays the exact stored copy code.
 export const printBarcodeLabels = (labels, heading = 'Barcode Labels') => {
   const items = (labels || []).filter((label) => label?.code && label?.dataUrl);
   if (!items.length) return false;
@@ -145,13 +157,18 @@ export const printBarcodeLabels = (labels, heading = 'Barcode Labels') => {
   const printWindow = window.open('', '_blank');
   if (!printWindow) return false;
 
-  const cards = items.map((label) => `
-    <article class="label">
-      ${label.title ? `<div class="title">${escapeHtml(label.title)}</div>` : ''}
-      <img src="${label.dataUrl}" alt="Barcode ${escapeHtml(label.code)}" />
-      <div class="code">${escapeHtml(label.code)}</div>
-    </article>
-  `).join('');
+  const sheets = [];
+  for (let index = 0; index < items.length; index += 2) {
+    const pageItems = items.slice(index, index + 2);
+    const labelsHtml = pageItems.map((label) => `
+      <div class="print-label">
+        ${label.title ? `<div class="print-title" title="${escapeHtml(label.title)}">${escapeHtml(label.title)}</div>` : ''}
+        <img class="barcode-image" src="${label.dataUrl}" alt="Code 128 barcode ${escapeHtml(label.code)}" />
+        <div class="barcode-number">${escapeHtml(label.code)}</div>
+      </div>
+    `).join('');
+    sheets.push(`<section class="print-sheet${pageItems.length === 1 ? ' single-label' : ''}">${labelsHtml}</section>`);
+  }
 
   printWindow.document.write(`<!doctype html>
 <html>
@@ -159,38 +176,109 @@ export const printBarcodeLabels = (labels, heading = 'Barcode Labels') => {
   <meta charset="utf-8" />
   <title>${escapeHtml(heading)}</title>
   <style>
-    @page { margin: 8mm; }
+    /* Physical paper: fixed, landscape, no browser-added margin. */
+    @page { size: 75mm 50mm; margin: 0; }
+
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; background: #fff; color: #000; }
     body { font-family: Arial, Helvetica, sans-serif; }
-    .labels { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6mm; }
-    .label {
-      width: 88mm;
-      padding: 4mm;
-      border: 1px solid #c7c7c7;
-      border-radius: 2mm;
+    .sheets { margin: 0; padding: 0; }
+
+    /* Each physical sheet holds up to two vertically stacked labels. */
+    .print-sheet {
+      width: 75mm;
+      height: 50mm;
+      padding: 2mm 6.5mm;
+      margin: 0 auto 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5mm;
+      overflow: hidden;
+      background: #fff;
+      break-after: page;
+      page-break-after: always;
+    }
+    .print-sheet:last-child { break-after: auto; page-break-after: auto; }
+    .print-label {
+      width: 100%;
+      min-height: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5mm;
+      overflow: hidden;
+    }
+    .print-sheet.single-label { padding: 5mm 6.5mm; }
+    .print-sheet.single-label .barcode-image { max-height: 20mm; }
+
+    /* The title is text on the label, not part of the scanned barcode value.
+       A single 7pt line keeps it readable without crowding the symbol. */
+    .print-title {
+      width: 62mm;
+      max-width: 100%;
+      font-size: 7pt;
+      font-weight: 600;
+      line-height: 1.1;
       text-align: center;
-      page-break-inside: avoid;
-      break-inside: avoid;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    .label .title { font-size: 10pt; font-weight: 700; margin-bottom: 2mm; }
-    .label img { display: block; width: 78mm; max-width: 100%; height: auto; margin: 0 auto; }
-    .label .code {
-      margin-top: 2mm;
-      font-family: "Courier New", monospace;
-      font-size: 13pt;
+
+    /* The barcode is smaller than the paper; it is never stretched to fill it. */
+    .barcode-image {
+      display: block;
+      width: 62mm;
+      max-width: 100%;
+      height: auto;
+      max-height: 15mm;
+      object-fit: contain;
+    }
+    .barcode-number {
+      font-family: "Courier New", Courier, monospace;
+      font-size: 8pt;
       font-weight: 700;
-      letter-spacing: 0.04em;
-      overflow-wrap: anywhere;
+      line-height: 1.1;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
     }
+
+    /* Operator guidance lives on screen only; it is never printed. */
+    .print-hint {
+      margin: 0 0 10px;
+      font-size: 12px;
+      color: #444;
+    }
+
     @media print {
-      .labels { gap: 5mm; }
-      .label { border-color: #bbb; }
+      html, body { width: 75mm; background: #fff !important; }
+      .print-hint { display: none !important; }
+      .print-sheet {
+        margin: 0;
+        box-shadow: none;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .print-title,
+      .barcode-image,
+      .barcode-number {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+    @media screen {
+      body { padding: 12px; background: #f3f4f6; }
+      .print-sheet { box-shadow: 0 1px 5px rgba(0, 0, 0, 0.18); }
     }
   </style>
 </head>
 <body>
-  <div class="labels">${cards}</div>
+  <p class="print-hint">Print at 100% (actual size) on 75 × 50 mm landscape sheets. Each sheet holds up to two labels. Turn off “Fit to page”.</p>
+  <div class="sheets">${sheets.join('')}</div>
 </body>
 </html>`);
   printWindow.document.close();

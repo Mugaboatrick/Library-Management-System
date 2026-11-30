@@ -5,11 +5,13 @@ import AdminLayout from '../../components/layout/AdminLayout';
 import Modal from '../../components/common/Modal';
 import { shelfLocationService } from '../../services';
 import { useNotifications } from '../../context/NotificationContext';
+import { useAuth } from '../../context/AuthContext';
 
 const emptyForm = { name: '', code: '', description: '', is_active: true };
 
 const AdminShelfLocations = ({ embedded = false }) => {
   const { confirm } = useNotifications();
+  const { isSuperAdmin } = useAuth();
   const [locations, setLocations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -35,9 +37,9 @@ const AdminShelfLocations = ({ embedded = false }) => {
     const query = search.trim().toLowerCase();
     if (!query) return locations;
     return locations.filter((location) =>
-      `${location.name} ${location.code} ${location.description || ''}`.toLowerCase().includes(query)
+      `${location.name} ${location.code} ${location.description || ''} ${isSuperAdmin ? location.owner_admin_name || location.owner_admin_id || '' : ''}`.toLowerCase().includes(query)
     );
-  }, [locations, search]);
+  }, [isSuperAdmin, locations, search]);
 
   const openAdd = () => {
     setForm(emptyForm);
@@ -151,6 +153,7 @@ const AdminShelfLocations = ({ embedded = false }) => {
                   <th className="px-5 py-3 font-semibold">Shelf Name</th>
                   <th className="px-5 py-3 font-semibold">Shelf Code</th>
                   <th className="px-5 py-3 font-semibold">Description</th>
+                  {isSuperAdmin && <th className="px-5 py-3 font-semibold">Owner</th>}
                   <th className="px-5 py-3 font-semibold">Status</th>
                   <th className="px-5 py-3 font-semibold">Assigned Books</th>
                   <th className="px-5 py-3 text-right font-semibold">Actions</th>
@@ -164,6 +167,11 @@ const AdminShelfLocations = ({ embedded = false }) => {
                       <td className="px-5 py-4 font-medium text-gray-900">{location.name}</td>
                       <td className="px-5 py-4"><span className="rounded bg-gray-100 px-2 py-1 font-mono text-xs text-gray-700">{location.code}</span></td>
                       <td className="max-w-xs truncate px-5 py-4 text-gray-600">{location.description || '—'}</td>
+                      {isSuperAdmin && (
+                        <td className="px-5 py-4 text-gray-600">
+                          {location.owner_admin_name || (location.owner_admin_id ? `Admin #${location.owner_admin_id}` : 'Unassigned historical record')}
+                        </td>
+                      )}
                       <td className="px-5 py-4">
                         <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${Number(location.is_active) === 1 ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
                           {Number(location.is_active) === 1 ? 'Active' : 'Inactive'}

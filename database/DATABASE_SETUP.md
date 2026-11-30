@@ -126,6 +126,22 @@ The legacy `users.role` column is the value used by application authorization, w
 
 Fresh installations should use the current `database\\schema.sql` and `database\\seed.sql`, which create the required role relationship and keep it synchronized for subsequent account changes.
 
+## Completing administrator data ownership
+
+The administrator ownership migrations add owner scoping to patrons, books and education structures. For an existing installation, also apply `database\\migrations\\2026-11-16_admin_configuration_ownership.sql` to scope catalog categories, languages and shelf locations:
+
+1. Make a new database backup and verify that it is non-empty. Do not overwrite an existing backup.
+2. Confirm that the live database is `hope_haven_library` and that the tables still have the expected legacy indexes (`categories.name`, `categories.code`, `uq_language_name`, `uq_language_code`, `uq_shelf_location_name`, and `uq_shelf_location_code`).
+3. Apply the migration once:
+
+   ```bat
+   mysql -u root -p hope_haven_library < database\\migrations\\2026-11-16_admin_configuration_ownership.sql
+   ```
+
+The migration attributes historical categories only when a single administrator is recorded by a `CATEGORY_ADDED` audit event. Historical languages and shelf locations remain unassigned because their creator cannot be established from the available audit history. Unassigned records are returned by the migration for review and remain visible to the Super Admin, not to ordinary administrators. Do not assign them by inference from books that reference them.
+
+Ordinary administrators are scoped server-side to their own `owner_admin_id` for management APIs, including configuration lookups and book/import references. The Super Admin remains global and receives creator identity fields in management lists. The unauthenticated public catalog intentionally remains global for approved public records.
+
 ## Enabling DEAR Book Club
 
 The DEAR Book Club module uses the existing `users` table and does not create duplicate student accounts. It adds one membership-history table with four fixed categories. Existing installations must take and verify a database backup, then apply:

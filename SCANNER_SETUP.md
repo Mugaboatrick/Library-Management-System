@@ -70,6 +70,20 @@ The manual states that forbidding 360° rotation can improve scanning speed.
 
 ## 6. Real-label verification
 
+### Copy-code label paper
+
+The Code 128 copy-code label prints on **75mm × 50mm landscape** paper with no
+page margin. The symbol itself is smaller than the paper: **62mm wide**
+(including its built-in quiet zones) and about **16.6mm high**, with the copy
+code printed directly below it at **8pt**. The book title is printed above the
+symbol as a small 7pt text line; it is **not** encoded into the barcode, so the
+scanned value remains the exact stored copy code. One label is printed per
+sheet.
+
+In the browser print dialog, select the 75mm × 50mm paper, set scaling to
+**100% / Actual size**, and turn off **Fit to page**. Confirm the symbol is not
+touching any edge before printing a full roll.
+
 Record results for each label type before declaring the setup complete:
 
 | Test | Label | Expected | Result |

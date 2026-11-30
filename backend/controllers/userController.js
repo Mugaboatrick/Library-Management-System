@@ -167,20 +167,25 @@ const saveStudentEducationalAssignment = async (db, userId, assignment) => {
 // runs only when the client explicitly asks for it. The consistency checks in
 // validateEducationalAssignment still run first.
 const validateRequiredEducationalAssignment = async (
-  categoryId, secondaryClassId, combinationId, levelId, programId
+  categoryId, secondaryClassId, combinationId, levelId, programId, ownerAdminId
 ) => {
   if (!categoryId) return 'Select an educational pathway for the student';
 
   const [cats] = await pool.query(
-    'SELECT pathway FROM educational_categories WHERE id = ?', [categoryId]
+    `SELECT pathway FROM educational_categories
+     WHERE id = ? AND owner_admin_id <=> ?`,
+    [categoryId, ownerAdminId ?? null]
   );
   if (cats.length === 0) return 'Educational category not found';
 
   if (cats[0].pathway === 'SECONDARY') {
     if (!secondaryClassId) return 'Select a class for the student';
     const [combos] = await pool.query(
-      'SELECT id FROM academic_combinations WHERE secondary_class_id = ? LIMIT 1',
-      [secondaryClassId]
+      `SELECT ac.id FROM academic_combinations ac
+       JOIN secondary_classes sc
+         ON sc.id = ac.secondary_class_id AND sc.owner_admin_id <=> ac.owner_admin_id
+       WHERE ac.secondary_class_id = ? AND ac.owner_admin_id <=> ? LIMIT 1`,
+      [secondaryClassId, ownerAdminId ?? null]
     );
     if (combos.length > 0 && !combinationId) {
       return 'Select an academic combination for the student';
@@ -188,8 +193,9 @@ const validateRequiredEducationalAssignment = async (
   } else {
     if (!levelId) return 'Select a vocational level for the student';
     const [programs] = await pool.query(
-      'SELECT id FROM vocational_programs WHERE vocational_level_id = ? LIMIT 1',
-      [levelId]
+      `SELECT id FROM vocational_programs
+       WHERE vocational_level_id = ? AND owner_admin_id <=> ? LIMIT 1`,
+      [levelId, ownerAdminId ?? null]
     );
     if (programs.length > 0 && !programId) {
       return 'Select a vocational program for the student';
@@ -497,7 +503,7 @@ exports.createUser = async (req, res) => {
       if (require_education === true || require_education === 'true') {
         const requiredError = await validateRequiredEducationalAssignment(
           educational_category_id, secondary_class_id, academic_combination_id,
-          vocational_level_id, vocational_program_id
+          vocational_level_id, vocational_program_id, ownerId
         );
         if (requiredError) return res.status(400).json({ success: false, message: requiredError });
       }
@@ -618,7 +624,7 @@ exports.bulkCreateStudents = async (req, res) => {
 
     const requiredError = await validateRequiredEducationalAssignment(
       educational_category_id, secondary_class_id, academic_combination_id,
-      vocational_level_id, vocational_program_id
+      vocational_level_id, vocational_program_id, ownerId
     );
     if (requiredError) return res.status(400).json({ success: false, message: requiredError });
 
@@ -1146,7 +1152,7 @@ exports.bulkTransferStudents = async (req, res) => {
 
     const requiredError = await validateRequiredEducationalAssignment(
       educational_category_id, secondary_class_id, academic_combination_id,
-      vocational_level_id, vocational_program_id
+      vocational_level_id, vocational_program_id, assignmentOwnerId
     );
     if (requiredError) return res.status(400).json({ success: false, message: requiredError });
 

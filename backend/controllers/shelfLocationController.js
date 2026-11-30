@@ -1,14 +1,32 @@
 const { pool } = require('../config/db');
+const { isConfirmedSuperAdmin } = require('../utils/userRoles');
+const { adminOwnerId, adminOwnerScope } = require('../utils/dataOwnership');
 
 const normalizeText = (value) => typeof value === 'string' ? value.trim() : '';
+const shelfScope = (req) => adminOwnerScope(req.user, 'sl.owner_admin_id');
+const bookScope = (req) => adminOwnerScope(req.user, 'b.owner_admin_id');
+const ownerSelect = (req) => isConfirmedSuperAdmin(req.user)
+  ? `, CONCAT(owner.first_name, ' ', owner.last_name) AS owner_admin_name,
+       owner.role AS owner_admin_role`
+  : '';
+const ownerJoin = (req) => isConfirmedSuperAdmin(req.user)
+  ? 'LEFT JOIN users owner ON owner.id = sl.owner_admin_id'
+  : '';
 
 exports.listShelfLocations = async (req, res) => {
   try {
+    const scope = shelfScope(req);
+    const usedByOwner = bookScope(req);
     const [rows] = await pool.query(
       `SELECT sl.id, sl.name, sl.code, sl.description, sl.is_active, sl.created_at, sl.updated_at,
-              (SELECT COUNT(*) FROM books b WHERE b.shelf_location_id = sl.id) AS assigned_book_count
+              sl.owner_admin_id,
+              (SELECT COUNT(*) FROM books b WHERE b.shelf_location_id = sl.id${usedByOwner.clause ? ` AND ${usedByOwner.clause}` : ''}) AS assigned_book_count
+              ${ownerSelect(req)}
        FROM shelf_locations sl
+       ${ownerJoin(req)}
+       WHERE 1 = 1${scope.clause ? ` AND ${scope.clause}` : ''}
        ORDER BY sl.name, sl.code`
+      , [...usedByOwner.params, ...scope.params]
     );
     res.json({ success: true, data: rows });
   } catch (error) {
@@ -37,8 +55,8 @@ exports.createShelfLocation = async (req, res) => {
 
   try {
     const [result] = await pool.query(
-      'INSERT INTO shelf_locations (name, code, description, is_active) VALUES (?, ?, ?, ?)',
-      [name, code, description || null, req.body.is_active === false || req.body.is_active === 0 ? 0 : 1]
+      'INSERT INTO shelf_locations (name, code, description, is_active, owner_admin_id) VALUES (?, ?, ?, ?, ?)',
+      [name, code, description || null, req.body.is_active === false || req.body.is_active === 0 ? 0 : 1, adminOwnerId(req.user)]
     );
     res.status(201).json({ success: true, message: 'Shelf location created.', id: result.insertId });
   } catch (error) {
@@ -76,7 +94,12 @@ exports.updateShelfLocation = async (req, res) => {
   }
 
   try {
-    const [existing] = await pool.query('SELECT id FROM shelf_locations WHERE id = ?', [id]);
+    const scope = shelfScope(req);
+    const [existing] = await pool.query(
+      `SELECT sl.id FROM shelf_locations sl
+       WHERE sl.id = ?${scope.clause ? ` AND ${scope.clause}` : ''}`,
+      [id, ...scope.params]
+    );
     if (!existing.length) return res.status(404).json({ success: false, message: 'Shelf location not found.' });
 
     await pool.query(
@@ -85,14 +108,15 @@ exports.updateShelfLocation = async (req, res) => {
            code = COALESCE(?, code),
            description = CASE WHEN ? = 1 THEN ? ELSE description END,
            is_active = COALESCE(?, is_active)
-       WHERE id = ?`,
+       WHERE id = ?${scope.clause ? ` AND ${scope.clause.replace('sl.', '')}` : ''}`,
       [
         nextName ?? null,
         nextCode ?? null,
         nextDescription === undefined ? 0 : 1,
         nextDescription || null,
         isActive === undefined ? null : (isActive === true || isActive === 1 ? 1 : 0),
-        id
+        id,
+        ...scope.params
       ]
     );
     res.json({ success: true, message: 'Shelf location updated.' });
@@ -112,12 +136,19 @@ exports.deleteShelfLocation = async (req, res) => {
   }
 
   try {
-    const [locations] = await pool.query('SELECT id FROM shelf_locations WHERE id = ?', [id]);
+    const scope = shelfScope(req);
+    const usedByOwner = bookScope(req);
+    const [locations] = await pool.query(
+      `SELECT sl.id FROM shelf_locations sl
+       WHERE sl.id = ?${scope.clause ? ` AND ${scope.clause}` : ''}`,
+      [id, ...scope.params]
+    );
     if (!locations.length) return res.status(404).json({ success: false, message: 'Shelf location not found.' });
 
     const [[usage]] = await pool.query(
-      'SELECT COUNT(*) AS assigned_book_count FROM books WHERE shelf_location_id = ?',
-      [id]
+      `SELECT COUNT(*) AS assigned_book_count FROM books b
+       WHERE b.shelf_location_id = ?${usedByOwner.clause ? ` AND ${usedByOwner.clause}` : ''}`,
+      [id, ...usedByOwner.params]
     );
     if (Number(usage.assigned_book_count) > 0) {
       return res.status(409).json({
@@ -126,7 +157,10 @@ exports.deleteShelfLocation = async (req, res) => {
       });
     }
 
-    await pool.query('DELETE FROM shelf_locations WHERE id = ?', [id]);
+    await pool.query(
+      `DELETE FROM shelf_locations WHERE id = ?${scope.clause ? ` AND ${scope.clause.replace('sl.', '')}` : ''}`,
+      [id, ...scope.params]
+    );
     res.json({ success: true, message: 'Shelf location deleted.' });
   } catch (error) {
     if (error.code === 'ER_ROW_IS_REFERENCED_2' || error.code === 'ER_NO_REFERENCED_ROW_2') {

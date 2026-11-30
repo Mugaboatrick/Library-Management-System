@@ -50,10 +50,12 @@ const barcodeExclusions = (value) => {
     .filter(Boolean));
 };
 
-const getShelfLocation = async (id, allowInactive = false) => {
+const getShelfLocation = async (id, allowInactive = false, user = null) => {
+  const ownerScope = adminOwnerScope(user, 'owner_admin_id');
   const [rows] = await pool.query(
-    'SELECT id, name, code, is_active FROM shelf_locations WHERE id = ?',
-    [id]
+    `SELECT id, name, code, is_active FROM shelf_locations WHERE id = ?
+     ${ownerScope.clause ? `AND ${ownerScope.clause}` : ''}`,
+    [id, ...ownerScope.params]
   );
   const location = rows[0];
   if (!location || (!allowInactive && Number(location.is_active) !== 1)) return null;
@@ -63,16 +65,34 @@ const getShelfLocation = async (id, allowInactive = false) => {
 // A language is optional on legacy book rows but required for new books. New
 // assignments must point at an ACTIVE language; an already-assigned inactive
 // language is preserved when editing that same book.
-const getLanguage = async (id, allowInactive = false) => {
+const getLanguage = async (id, allowInactive = false, user = null) => {
   if (id === undefined || id === null || String(id).trim() === '') return null;
   if (!/^[1-9]\d*$/.test(String(id))) return null;
+  const ownerScope = adminOwnerScope(user, 'owner_admin_id');
   const [rows] = await pool.query(
-    'SELECT id, name, code, is_active FROM languages WHERE id = ?',
-    [id]
+    `SELECT id, name, code, is_active FROM languages WHERE id = ?
+     ${ownerScope.clause ? `AND ${ownerScope.clause}` : ''}`,
+    [id, ...ownerScope.params]
   );
   const language = rows[0];
   if (!language || (!allowInactive && Number(language.is_active) !== 1)) return null;
   return language;
+};
+
+const getBookCategory = async (categoryName, user, connection = pool, ownerAdminId) => {
+  const name = typeof categoryName === 'string' ? categoryName.trim() : '';
+  if (!name) return null;
+  const ownerScope = ownerAdminId === undefined
+    ? adminOwnerScope(user, 'c.owner_admin_id')
+    : { clause: 'c.owner_admin_id <=> ?', params: [ownerAdminId] };
+  const [rows] = await connection.query(
+    `SELECT c.id, c.name, c.code FROM categories c
+     WHERE LOWER(TRIM(c.name)) = LOWER(TRIM(?))
+     ${ownerScope.clause ? `AND ${ownerScope.clause}` : ''}
+     LIMIT 1`,
+    [name, ...ownerScope.params]
+  );
+  return rows[0] || null;
 };
 
 // Every page a user has open (catalog, inventory, desk) reloads on this
@@ -102,7 +122,9 @@ exports.suggestBookMetadata = async (req, res) => {
       const [rows] = await pool.query(
         `SELECT title, author, publisher, isbn
          FROM books
-         WHERE (title LIKE ? OR (? <> '' AND REPLACE(REPLACE(UPPER(isbn), '-', ''), ' ', '') = ?))
+         WHERE ${adminOwnerScope(req.user, 'owner_admin_id').clause
+           ? `${adminOwnerScope(req.user, 'owner_admin_id').clause} AND `
+           : ''}(title LIKE ? OR (? <> '' AND REPLACE(REPLACE(UPPER(isbn), '-', ''), ' ', '') = ?))
            AND (author IS NOT NULL OR publisher IS NOT NULL)
          ORDER BY CASE
            WHEN ? <> '' AND REPLACE(REPLACE(UPPER(isbn), '-', ''), ' ', '') = ? THEN 0
@@ -110,7 +132,7 @@ exports.suggestBookMetadata = async (req, res) => {
            ELSE 2
          END, created_at DESC
          LIMIT 20`,
-        [`%${title}%`, requestedIsbn, requestedIsbn, requestedIsbn, requestedIsbn, title]
+        [...adminOwnerScope(req.user, 'owner_admin_id').params, `%${title}%`, requestedIsbn, requestedIsbn, requestedIsbn, requestedIsbn, title]
       );
       libraryRecords = rows;
     } catch (error) {
@@ -277,6 +299,10 @@ exports.addBook = async (req, res) => {
     if (!title) {
       return res.status(400).json({ success: false, message: 'Title is required' });
     }
+    const selectedCategory = await getBookCategory(category, req.user);
+    if (!selectedCategory) {
+      return res.status(400).json({ success: false, message: 'Choose a category registered in Categories & Subjects.' });
+    }
     if (!isValidBookPrice(price)) {
       return res.status(400).json({ success: false, message: 'Book price must be a non-negative amount with no more than two decimal places.' });
     }
@@ -286,7 +312,7 @@ exports.addBook = async (req, res) => {
       if (!/^[1-9]\d*$/.test(String(shelf_location_id))) {
         return res.status(400).json({ success: false, message: 'Select a valid shelf location.' });
       }
-      selectedShelfLocation = await getShelfLocation(shelf_location_id);
+      selectedShelfLocation = await getShelfLocation(shelf_location_id, false, req.user);
       if (!selectedShelfLocation) {
         return res.status(400).json({ success: false, message: 'Select an active shelf location.' });
       }
@@ -301,7 +327,7 @@ exports.addBook = async (req, res) => {
         message: 'Language is required. Choose a language registered in Categories & Subjects → Languages.'
       });
     }
-    const selectedLanguage = await getLanguage(language_id);
+    const selectedLanguage = await getLanguage(language_id, false, req.user);
     if (!selectedLanguage) {
       return res.status(400).json({ success: false, message: 'Choose an active language registered in Categories & Subjects.' });
     }
@@ -324,9 +350,13 @@ exports.addBook = async (req, res) => {
     transactionStarted = true;
 
     if (normalizedIsbn) {
+      const bookOwnerScope = adminOwnerScope(req.user, 'owner_admin_id');
       const [matches] = await connection.query(
-        `SELECT id, title FROM books WHERE isbn IS NOT NULL AND REPLACE(REPLACE(UPPER(isbn), '-', ''), ' ', '') = ? LIMIT 1`,
-        [normalizedIsbn]
+        `SELECT id, title FROM books
+         WHERE isbn IS NOT NULL AND REPLACE(REPLACE(UPPER(isbn), '-', ''), ' ', '') = ?
+         ${bookOwnerScope.clause ? `AND ${bookOwnerScope.clause}` : ''}
+         LIMIT 1`,
+        [normalizedIsbn, ...bookOwnerScope.params]
       );
       if (matches.length > 0) {
         await connection.rollback();
@@ -341,7 +371,7 @@ exports.addBook = async (req, res) => {
       `INSERT INTO books (title, author, category, subject, language_id, isbn, grade_level, publisher, publish_year, price, currency_code, book_barcode, damaged_charge, severe_damaged_charge, lost_book_charge, shelf_location, shelf_location_id, total_copies, available_copies, description, owner_admin_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'USD', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        title, author || null, category,
+        title, author || null, selectedCategory.name,
         subject || null, selectedLanguage.id, normalizedIsbn, grade_level || null,
         publisher || null, publish_year || null,
         (price !== null && price !== undefined && price !== '') ? price : null,
@@ -368,7 +398,7 @@ exports.addBook = async (req, res) => {
     // HHR + category + author-surname + 3-digit suffix rule. A scanned first
     // copy code is kept when it is free; every other copy is generated by the
     // shared service.
-    const categoryCode = await resolveCategoryCode(connection, category);
+    const categoryCode = selectedCategory.code || await resolveCategoryCode(connection, selectedCategory.name);
     const manualFirstCode = first_copy_code && String(first_copy_code).trim()
       ? normalizeBarcode(first_copy_code)
       : null;
@@ -392,7 +422,7 @@ exports.addBook = async (req, res) => {
     }
     const generatedCodes = await generateUniqueCopyCodes(connection, {
       categoryCode,
-      category,
+      category: selectedCategory.name,
       author,
       count: Math.max(totalCopies - (retainedFirstCode ? 1 : 0), 0),
       reserved: retainedFirstCode ? new Set([retainedFirstCode.toUpperCase()]) : new Set()
@@ -411,7 +441,7 @@ exports.addBook = async (req, res) => {
           copy_code: code,
           title,
           author,
-          category,
+          category: selectedCategory.name,
           subject,
           grade_level,
           shelf_location: savedShelfLocation,
@@ -431,7 +461,7 @@ exports.addBook = async (req, res) => {
           copy_code: code,
           title,
           author,
-          category,
+          category: selectedCategory.name,
           subject,
           grade_level,
           shelf_location,
@@ -500,6 +530,10 @@ exports.createBookWithCopies = async (req, res) => {
   if (typeof category !== 'string' || !category.trim() || category.length > 100) {
     return res.status(400).json({ success: false, message: 'Choose a valid book category.' });
   }
+  const selectedCategory = await getBookCategory(category, req.user);
+  if (!selectedCategory) {
+    return res.status(400).json({ success: false, message: 'Choose a category registered in Categories & Subjects.' });
+  }
   if (author != null && (typeof author !== 'string' || author.length > 255)) {
     return res.status(400).json({ success: false, message: 'Author must be 255 characters or fewer.' });
   }
@@ -530,7 +564,7 @@ exports.createBookWithCopies = async (req, res) => {
       message: 'Language is required. Choose a language registered in Categories & Subjects → Languages.'
     });
   }
-  const selectedLanguage = await getLanguage(language_id);
+  const selectedLanguage = await getLanguage(language_id, false, req.user);
   if (!selectedLanguage) {
     return res.status(400).json({ success: false, message: 'Choose an active language registered in Categories & Subjects.' });
   }
@@ -568,11 +602,13 @@ exports.createBookWithCopies = async (req, res) => {
     await connection.beginTransaction();
 
     if (normalizedIsbn) {
+      const bookOwnerScope = adminOwnerScope(req.user, 'owner_admin_id');
       const [matches] = await connection.query(
         `SELECT id, title FROM books
          WHERE isbn IS NOT NULL AND REPLACE(REPLACE(UPPER(isbn), '-', ''), ' ', '') = ?
+         ${bookOwnerScope.clause ? `AND ${bookOwnerScope.clause}` : ''}
          LIMIT 1 FOR UPDATE`,
-        [normalizedIsbn]
+        [normalizedIsbn, ...bookOwnerScope.params]
       );
       if (matches.length) {
         await connection.rollback();
@@ -589,9 +625,12 @@ exports.createBookWithCopies = async (req, res) => {
         await connection.rollback();
         return res.status(400).json({ success: false, message: 'Select a valid shelf location.' });
       }
+      const shelfOwnerScope = adminOwnerScope(req.user, 'owner_admin_id');
       const [locations] = await connection.query(
-        'SELECT id, code FROM shelf_locations WHERE id = ? AND is_active = 1 FOR UPDATE',
-        [shelf_location_id]
+        `SELECT id, code FROM shelf_locations WHERE id = ? AND is_active = 1
+         ${shelfOwnerScope.clause ? `AND ${shelfOwnerScope.clause}` : ''}
+         FOR UPDATE`,
+        [shelf_location_id, ...shelfOwnerScope.params]
       );
       if (!locations.length) {
         await connection.rollback();
@@ -603,12 +642,12 @@ exports.createBookWithCopies = async (req, res) => {
     // Fill every copy that arrived without a barcode using the shared service,
     // then reject any collision before the book is created. Manual/scanned
     // codes supplied by the librarian are kept exactly as entered.
-    const categoryCode = await resolveCategoryCode(connection, category.trim());
+    const categoryCode = selectedCategory.code || await resolveCategoryCode(connection, selectedCategory.name);
     const providedForReservation = copies.map((copy) => copy.code).filter(Boolean);
     const missingCount = copies.filter((copy) => !copy.code).length;
     const generatedCodes = await generateUniqueCopyCodes(connection, {
       categoryCode,
-      category: category.trim(),
+      category: selectedCategory.name,
       author: author?.trim() || null,
       count: missingCount,
       reserved: new Set(providedForReservation.map((code) => normalizeBarcode(code)))
@@ -639,7 +678,7 @@ exports.createBookWithCopies = async (req, res) => {
          price, currency_code, shelf_location, shelf_location_id, total_copies, available_copies, description, owner_admin_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'USD', ?, ?, ?, ?, ?, ?)`,
       [
-        title.trim(), author?.trim() || null, category.trim(), subject?.trim() || null,
+        title.trim(), author?.trim() || null, selectedCategory.name, subject?.trim() || null,
         selectedLanguage.id, normalizedIsbn, grade_level?.trim() || null, publisher?.trim() || null,
         publish_year || null, price || null, shelfLocation?.code || null,
         shelfLocation?.id || null, copies.length, copies.length,         description,
@@ -653,7 +692,7 @@ exports.createBookWithCopies = async (req, res) => {
         copy_code: copy.code,
         title: title.trim(),
         author,
-        category: category.trim(),
+        category: selectedCategory.name,
         subject,
         grade_level,
         shelf_location: shelfLocation?.code || null,
@@ -734,11 +773,18 @@ exports.bulkImportBooks = async (req, res) => {
     return res.status(400).json({ success: false, message: 'Bulk import accepts at most 200 book rows at a time.' });
   }
 
-  const [categoryRows] = await pool.query('SELECT id, name, code FROM categories');
+  const categoryScope = adminOwnerScope(req.user, 'c.owner_admin_id');
+  const categoryWhere = categoryScope.clause ? `WHERE ${categoryScope.clause}` : '';
+  const [categoryRows] = await pool.query(
+    `SELECT c.id, c.name, c.code FROM categories c ${categoryWhere}`,
+    categoryScope.params
+  );
   const categoryByName = new Map(categoryRows.map((category) => [String(category.name).trim().toLowerCase(), category]));
   const [subjectRows] = await pool.query(
     `SELECT LOWER(c.name) AS category_name, s.name AS subject_name
-     FROM subjects s JOIN categories c ON c.id = s.category_id`
+     FROM subjects s JOIN categories c ON c.id = s.category_id
+     ${categoryWhere}`,
+    categoryScope.params
   );
   const subjectsByCategory = new Map();
   subjectRows.forEach((row) => {
@@ -746,11 +792,36 @@ exports.bulkImportBooks = async (req, res) => {
     if (!subjectsByCategory.has(key)) subjectsByCategory.set(key, new Set());
     subjectsByCategory.get(key).add(String(row.subject_name).trim().toLowerCase());
   });
-  const [shelfRows] = await pool.query('SELECT id, name, code, is_active FROM shelf_locations');
-  const [languageRows] = await pool.query('SELECT id, name, code, is_active FROM languages');
-  const [eduCategoryRows] = await pool.query('SELECT id, name, pathway FROM educational_categories');
-  const [secondaryClassRows] = await pool.query('SELECT id, name, educational_category_id FROM secondary_classes');
-  const [vocationalLevelRows] = await pool.query('SELECT id, name, educational_category_id FROM vocational_levels');
+  const shelfScope = adminOwnerScope(req.user, 'owner_admin_id');
+  const languageScope = adminOwnerScope(req.user, 'owner_admin_id');
+  const educationCategoryScope = adminOwnerScope(req.user, 'ec.owner_admin_id');
+  const classScope = adminOwnerScope(req.user, 'sc.owner_admin_id');
+  const vocationalLevelScope = adminOwnerScope(req.user, 'vl.owner_admin_id');
+  const [shelfRows] = await pool.query(
+    `SELECT id, name, code, is_active FROM shelf_locations
+     ${shelfScope.clause ? `WHERE ${shelfScope.clause}` : ''}`,
+    shelfScope.params
+  );
+  const [languageRows] = await pool.query(
+    `SELECT id, name, code, is_active FROM languages
+     ${languageScope.clause ? `WHERE ${languageScope.clause}` : ''}`,
+    languageScope.params
+  );
+  const [eduCategoryRows] = await pool.query(
+    `SELECT ec.id, ec.name, ec.pathway FROM educational_categories ec
+     ${educationCategoryScope.clause ? `WHERE ${educationCategoryScope.clause}` : ''}`,
+    educationCategoryScope.params
+  );
+  const [secondaryClassRows] = await pool.query(
+    `SELECT sc.id, sc.name, sc.educational_category_id FROM secondary_classes sc
+     ${classScope.clause ? `WHERE ${classScope.clause}` : ''}`,
+    classScope.params
+  );
+  const [vocationalLevelRows] = await pool.query(
+    `SELECT vl.id, vl.name, vl.educational_category_id FROM vocational_levels vl
+     ${vocationalLevelScope.clause ? `WHERE ${vocationalLevelScope.clause}` : ''}`,
+    vocationalLevelScope.params
+  );
   const errors = [];
   const validRows = [];
 
@@ -986,9 +1057,13 @@ exports.bulkImportBooks = async (req, res) => {
 
   for (const row of validRows) {
     if (!row.isbn) continue;
+    const bookOwnerScope = adminOwnerScope(req.user, 'owner_admin_id');
     const [existingBooks] = await pool.query(
-      `SELECT id, title FROM books WHERE REPLACE(REPLACE(UPPER(isbn), '-', ''), ' ', '') = ? LIMIT 1`,
-      [row.isbn]
+      `SELECT id, title FROM books
+       WHERE REPLACE(REPLACE(UPPER(isbn), '-', ''), ' ', '') = ?
+       ${bookOwnerScope.clause ? `AND ${bookOwnerScope.clause}` : ''}
+       LIMIT 1`,
+      [row.isbn, ...bookOwnerScope.params]
     );
     if (existingBooks.length) {
       duplicates.push({
@@ -1822,6 +1897,14 @@ exports.updateBook = async (req, res) => {
     );
     if (exist.length === 0) return res.status(404).json({ success: false, message: 'Book not found' });
 
+    let selectedCategory = null;
+    if (category !== undefined) {
+      selectedCategory = await getBookCategory(category, req.user);
+      if (!selectedCategory) {
+        return res.status(400).json({ success: false, message: 'Choose a category registered in Categories & Subjects.' });
+      }
+    }
+
     // Language is only changed when the client sends the field. A deactivated
     // language already assigned to this book stays valid; switching to another
     // inactive language is refused so dropdowns never offer a retired option.
@@ -1831,7 +1914,7 @@ exports.updateBook = async (req, res) => {
       if (language_id === null || String(language_id).trim() === '') {
         nextLanguageId = null;
       } else {
-        const selectedLanguage = await getLanguage(language_id, true);
+        const selectedLanguage = await getLanguage(language_id, true, req.user);
         if (!selectedLanguage) {
           return res.status(400).json({
             success: false,
@@ -1855,7 +1938,8 @@ exports.updateBook = async (req, res) => {
         }
         selectedShelfLocation = await getShelfLocation(
           shelf_location_id,
-          Number(exist[0].shelf_location_id) === Number(shelf_location_id)
+          Number(exist[0].shelf_location_id) === Number(shelf_location_id),
+          req.user
         );
         if (!selectedShelfLocation) {
           return res.status(400).json({ success: false, message: 'Select an active shelf location.' });
@@ -1868,9 +1952,13 @@ exports.updateBook = async (req, res) => {
     }
     if (isbn !== undefined && String(isbn).trim() !== '') {
       const normalizedIsbn = normalizeISBN(isbn);
+      const bookOwnerScope = adminOwnerScope(req.user, 'owner_admin_id');
       const [duplicate] = await pool.query(
-        `SELECT id FROM books WHERE id <> ? AND isbn IS NOT NULL AND REPLACE(REPLACE(UPPER(isbn), '-', ''), ' ', '') = ? LIMIT 1`,
-        [id, normalizedIsbn]
+        `SELECT id FROM books
+         WHERE id <> ? AND isbn IS NOT NULL AND REPLACE(REPLACE(UPPER(isbn), '-', ''), ' ', '') = ?
+         ${bookOwnerScope.clause ? `AND ${bookOwnerScope.clause}` : ''}
+         LIMIT 1`,
+        [id, normalizedIsbn, ...bookOwnerScope.params]
       );
       if (duplicate.length > 0) {
         return res.status(409).json({ success: false, message: 'ISBN ' + normalizedIsbn + ' is already used by another book.' });
@@ -1937,7 +2025,7 @@ exports.updateBook = async (req, res) => {
         description = COALESCE(?, description)
        WHERE id = ? ${ownerScope.clause ? `AND ${ownerScope.clause}` : ''}`,
       [
-        title, author, category, subject,
+        title, author, selectedCategory?.name ?? null, subject,
         languageWasSubmitted ? 1 : 0, nextLanguageId,
         isbnParam, isbnParam, isbnParam, grade_level, publisher,
         priceValue, priceValue, priceValue, barcode, barcode, damaged_charge, damaged_charge, severe_damaged_charge,
@@ -2359,7 +2447,7 @@ exports.previewCopyBarcodes = async (req, res) => {
     const count = Math.min(Math.max(parseInt(req.query.count, 10) || 1, 1), 20);
     const ownerScope = adminOwnerScope(req.user, 'owner_admin_id');
     const [bookRows] = await pool.query(
-      `SELECT id, title, author, category FROM books WHERE id = ?
+      `SELECT id, title, author, category, owner_admin_id FROM books WHERE id = ?
        ${ownerScope.clause ? `AND ${ownerScope.clause}` : ''}`,
       [id, ...ownerScope.params]
     );
@@ -2367,7 +2455,8 @@ exports.previewCopyBarcodes = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Book not found' });
     }
     const book = bookRows[0];
-    const categoryCode = await resolveCategoryCode(pool, book.category);
+    const category = await getBookCategory(book.category, req.user, pool, book.owner_admin_id);
+    const categoryCode = category?.code || null;
     const codes = await previewUniqueCopyCodes(pool, {
       categoryCode,
       category: book.category,
@@ -2399,22 +2488,25 @@ exports.previewNewCopyCodes = async (req, res) => {
   try {
     const category = String(req.query.category || '').trim();
     const author = String(req.query.author || '').trim();
-    const explicitCode = String(req.query.category_code || '').trim() || null;
     const count = Math.min(Math.max(parseInt(req.query.count, 10) || 1, 1), 20);
     if (!category) {
       return res.status(400).json({ success: false, message: 'Choose a category before generating barcodes.' });
     }
-    const categoryCode = await resolveCategoryCode(pool, category, explicitCode);
+    const selectedCategory = await getBookCategory(category, req.user);
+    if (!selectedCategory) {
+      return res.status(400).json({ success: false, message: 'Choose a category registered in Categories & Subjects.' });
+    }
+    const categoryCode = selectedCategory.code || null;
     const codes = await previewUniqueCopyCodes(pool, {
       categoryCode,
-      category,
+      category: selectedCategory.name,
       author,
       count,
       reserved: barcodeExclusions(req.query.exclude)
     });
     return res.json({
       success: true,
-      category,
+      category: selectedCategory.name,
       author,
       category_code: categoryCode,
       count,
@@ -2606,7 +2698,8 @@ exports.addCopies = async (req, res) => {
       }
 
       if (automaticEntries) {
-        const categoryCode = await resolveCategoryCode(connection, book.category);
+        const category = await getBookCategory(book.category, req.user, connection, book.owner_admin_id);
+        const categoryCode = category?.code || null;
         const generatedCodes = await generateUniqueCopyCodes(connection, {
           categoryCode,
           category: book.category,
@@ -2678,7 +2771,8 @@ exports.addCopies = async (req, res) => {
         transactionStarted = false;
         return res.status(400).json({ success: false, message: 'Add between 1 and 20 copies at a time.' });
       }
-      const categoryCode = await resolveCategoryCode(connection, book.category);
+      const category = await getBookCategory(book.category, req.user, connection, book.owner_admin_id);
+      const categoryCode = category?.code || null;
       let newCodes;
       if (body.barcode_mode === 'manual') {
         if (submittedCodes.length !== count
@@ -3229,8 +3323,13 @@ exports.restoreRetiredBook = async (req, res) => {
 // Get book categories for filter
 exports.getCategories = async (req, res) => {
   try {
+    const ownerScope = adminOwnerScope(req.user, 'owner_admin_id');
     const [rows] = await pool.query(
-      `SELECT DISTINCT category FROM books WHERE category IS NOT NULL AND category != '' ORDER BY category`
+      `SELECT DISTINCT category FROM books
+       WHERE category IS NOT NULL AND category != ''
+       ${ownerScope.clause ? `AND ${ownerScope.clause}` : ''}
+       ORDER BY category`,
+      ownerScope.params
     );
     res.json({ success: true, data: rows.map(r => r.category) });
   } catch (err) {

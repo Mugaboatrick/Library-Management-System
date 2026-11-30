@@ -1,5 +1,6 @@
 const { pool } = require('../config/db');
 const { adminOwnerScope } = require('../utils/dataOwnership');
+const { isConfirmedSuperAdmin } = require('../utils/userRoles');
 const {
   CLUB_CATEGORIES,
   MEMBERSHIP_STATUSES,
@@ -9,11 +10,16 @@ const {
   parseLimit
 } = require('../utils/dearBookClub');
 
-const MEMBER_SELECT = `
+const memberSelect = (user) => `
   SELECT m.id, m.student_user_id, m.category, m.status, m.joined_at,
          m.completed_at, m.transferred_at, m.destination_category,
          m.transfer_reason, m.favorite_genre, m.notes, m.transferred_from_membership_id,
          previous.category AS previous_category,
+         ${isConfirmedSuperAdmin(user)
+           ? `m.created_by AS owner_admin_id,
+              CONCAT(creator.first_name, ' ', creator.last_name) AS owner_admin_name,
+              creator.role AS owner_admin_role,`
+           : ''}
          u.customer_id, u.first_name, u.last_name, u.email, u.class_name,
          COALESCE(sc.name, vl.name, u.class_name, '') AS class_or_level,
          COALESCE(ac.name, vp.name, '') AS combination_or_program,
@@ -26,6 +32,7 @@ const MEMBER_SELECT = `
   LEFT JOIN vocational_levels vl ON vl.id = u.vocational_level_id
   LEFT JOIN vocational_programs vp ON vp.id = u.vocational_program_id
   LEFT JOIN educational_categories ec ON ec.id = u.educational_category_id
+  ${isConfirmedSuperAdmin(user) ? 'LEFT JOIN users creator ON creator.id = m.created_by' : ''}
   LEFT JOIN dear_book_club_memberships previous ON previous.id = m.transferred_from_membership_id`;
 
 function sendError(res, error, operation) {
@@ -196,7 +203,7 @@ exports.listMembers = async (req, res) => {
       filters.params
     );
     const [rows] = await pool.query(
-      `${MEMBER_SELECT}
+      `${memberSelect(req.user)}
        ${whereClause}
        ORDER BY m.joined_at DESC, u.last_name, u.first_name, m.id DESC
        LIMIT ? OFFSET ?`,
@@ -225,7 +232,7 @@ exports.getStudentHistory = async (req, res) => {
     const ownerClause = ownerFilters.map((scope) => scope.clause).join(' AND ');
     const ownerParams = ownerFilters.flatMap((scope) => scope.params);
     const [rows] = await pool.query(
-      `${MEMBER_SELECT}
+      `${memberSelect(req.user)}
        WHERE m.student_user_id = ? ${ownerClause ? `AND ${ownerClause}` : ''}
        ORDER BY m.created_at DESC, m.id DESC`,
       [studentId, ...ownerParams]

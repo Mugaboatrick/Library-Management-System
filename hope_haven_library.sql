@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Generation Time: Nov 10, 2026 at 11:03 AM
+-- Generation Time: Nov 18, 2026 at 04:02 PM
 -- Server version: 10.4.32-MariaDB
 -- PHP Version: 8.2.12
 
@@ -29,12 +29,24 @@ SET time_zone = "+00:00";
 
 CREATE TABLE `academic_combinations` (
   `id` int(11) NOT NULL,
+  `owner_admin_id` int(11) DEFAULT NULL,
   `secondary_class_id` int(11) NOT NULL,
   `name` varchar(50) NOT NULL,
   `description` varchar(255) DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Dumping data for table `academic_combinations`
+--
+
+INSERT INTO `academic_combinations` (`id`, `owner_admin_id`, `secondary_class_id`, `name`, `description`, `created_at`, `updated_at`) VALUES
+(1, 1, 18, 'MS II', NULL, '2026-11-12 09:48:06', '2026-11-12 09:48:06'),
+(2, 1, 17, 'MS I', NULL, '2026-11-12 09:48:15', '2026-11-12 09:48:15'),
+(3, 1, 21, 'MSII_305', NULL, '2026-11-12 09:48:32', '2026-11-12 09:48:32'),
+(4, 1, 19, 'MSI_214', NULL, '2026-11-12 09:48:45', '2026-11-12 09:48:45'),
+(5, 1, 20, 'MSI_215', NULL, '2026-11-12 09:48:56', '2026-11-12 09:48:56');
 
 -- --------------------------------------------------------
 
@@ -51,6 +63,44 @@ CREATE TABLE `account_requests` (
   `role` enum('STUDENT','TEACHER','GUEST') NOT NULL DEFAULT 'STUDENT',
   `message` text DEFAULT NULL,
   `status` enum('PENDING','APPROVED','REJECTED') NOT NULL DEFAULT 'PENDING',
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `admin_password_tokens`
+--
+
+CREATE TABLE `admin_password_tokens` (
+  `id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `token_hash` char(64) NOT NULL,
+  `purpose` enum('INVITE','RESET') NOT NULL,
+  `expires_at` datetime NOT NULL,
+  `used_at` datetime DEFAULT NULL,
+  `revoked_at` datetime DEFAULT NULL,
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Dumping data for table `admin_password_tokens`
+--
+
+INSERT INTO `admin_password_tokens` (`id`, `user_id`, `token_hash`, `purpose`, `expires_at`, `used_at`, `revoked_at`, `created_by`, `created_at`) VALUES
+(10, 201, '494b1ba727916c5ca16cb9136f532ec198cee9648e1762a2c88d03cb3c07950c', 'INVITE', '2026-11-17 09:34:17', '2026-11-16 09:35:38', NULL, 1, '2026-11-16 07:34:17');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `admin_permissions`
+--
+
+CREATE TABLE `admin_permissions` (
+  `user_id` int(11) NOT NULL,
+  `permission_key` varchar(60) NOT NULL,
+  `granted_by` int(11) DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
@@ -76,31 +126,6 @@ CREATE TABLE `audit_logs` (
 --
 
 INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`, `details`, `ip_address`, `created_at`) VALUES
-(1, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-09 08:25:29'),
-(4, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-09 08:35:33'),
-(5, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-09 13:08:44'),
-(8, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-09 15:29:48'),
-(12, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-09 15:56:40'),
-(15, 1, 'QR_REGENERATED', 'CARD', 4, 'LIB0001', NULL, '2026-09-09 16:02:58'),
-(16, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-09 16:13:13'),
-(17, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-09 16:14:16'),
-(18, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-09 16:16:41'),
-(19, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-09 16:43:56'),
-(20, 1, 'USER_CREATED', 'USER', 4, 'Librarian created STUDENT STU0001', NULL, '2026-09-09 16:47:48'),
-(21, 1, 'USER_CREATED', 'USER', 5, 'Librarian created TEACHER TCH0001', NULL, '2026-09-09 16:47:48'),
-(23, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-10 05:23:09'),
-(24, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-10 05:23:26'),
-(25, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-10 05:27:01'),
-(26, 1, 'USER_CREATED', 'USER', 6, 'Librarian created STUDENT STU0002', NULL, '2026-09-10 05:38:25'),
-(27, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-10 06:58:18'),
-(28, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-10 07:39:51'),
-(29, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-10 07:47:41'),
-(30, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-10 07:55:54'),
-(31, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-10 09:23:40'),
-(32, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-10 09:37:23'),
-(33, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-10 09:56:15'),
-(34, 1, 'QR_DELETED', 'CARD', 7, 'Deleted card 7 for user 6', NULL, '2026-09-10 10:00:30'),
-(35, 1, 'QR_REGENERATED', 'CARD', 8, 'STU0002', NULL, '2026-09-10 10:00:46'),
 (36, 1, 'QR_DELETED', 'CARD', 5, 'Deleted card 5 for user 4', NULL, '2026-09-10 10:00:53'),
 (37, 1, 'QR_REGENERATED', 'CARD', 9, 'STU0001', NULL, '2026-09-10 10:00:59'),
 (38, 1, 'QR_DELETED', 'CARD', 6, 'Deleted card 6 for user 5', NULL, '2026-09-10 10:01:08'),
@@ -348,19 +373,6 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (384, 1, 'QR_REGENERATED', 'CARD', 49, 'TCH0001', NULL, '2026-09-17 09:56:29'),
 (385, 1, 'QR_DELETED', 'CARD', 47, 'Deleted card 47 for user 30', NULL, '2026-09-17 09:56:36'),
 (387, 1, 'QR_REGENERATED', 'CARD', 50, 'STU0001', NULL, '2026-09-17 09:57:09'),
-(388, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-17 10:10:58'),
-(389, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-17 10:10:58'),
-(390, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-17 10:18:01'),
-(391, 31, 'EBOOK_READ', 'EBOOK', 15, 'English', NULL, '2026-09-17 10:19:14'),
-(392, 31, 'EBOOK_DOWNLOAD', 'EBOOK', 15, '{\"title\":\"English\",\"format\":\"PDF\"}', NULL, '2026-09-17 10:19:30'),
-(393, 31, 'EBOOK_READ', 'EBOOK', 16, 'Kinyarwanda', NULL, '2026-09-17 10:19:58'),
-(394, 31, 'EBOOK_READ', 'EBOOK', 14, 'French', NULL, '2026-09-17 10:20:10'),
-(395, 31, 'EBOOK_READ', 'EBOOK', 13, 'ICT', NULL, '2026-09-17 10:20:15'),
-(396, 31, 'EBOOK_READ', 'EBOOK', 14, 'French', NULL, '2026-09-17 10:20:30'),
-(397, 31, 'EBOOK_READ', 'EBOOK', 14, 'French', NULL, '2026-09-17 10:33:52'),
-(398, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-17 11:04:32'),
-(399, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-17 13:06:34'),
-(400, 31, 'BOOK_BORROWED', 'BORROWING', 43, '{\"user\":\"TCH0001\",\"copy\":\"EBK014-D1\"}', NULL, '2026-09-17 13:08:08'),
 (401, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-17 13:08:55'),
 (402, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-17 13:29:55'),
 (403, 1, 'EBOOK_READ', 'EBOOK', 8, 'Biology', NULL, '2026-09-17 13:30:14'),
@@ -368,16 +380,8 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (405, 1, 'EBOOK_PROTECTION', 'EBOOK', 16, 'Unprotected (download allowed)', NULL, '2026-09-17 13:51:48'),
 (406, 1, 'EBOOK_PROTECTION', 'EBOOK', 16, 'Protected (read-only)', NULL, '2026-09-17 13:51:53'),
 (407, 1, 'EBOOK_PROTECTION', 'EBOOK', 16, 'Unprotected (download allowed)', NULL, '2026-09-17 13:52:00'),
-(408, 31, 'EBOOK_READ', 'EBOOK', 16, 'Kinyarwanda', NULL, '2026-09-17 13:52:23'),
-(409, 31, 'EBOOK_READ', 'EBOOK', 16, 'Kinyarwanda', NULL, '2026-09-17 13:52:31'),
-(410, 31, 'BOOK_RETURNED', 'RETURN', 25, '{\"copy\":\"EBK014-D1\",\"fine\":0,\"self_service\":true}', NULL, '2026-09-17 14:04:10'),
-(411, 31, 'BOOK_REQUESTED', 'BORROWING', 44, '{\"user\":\"TCH0001\",\"copy\":\"BOOK036-C1\",\"pending\":true}', NULL, '2026-09-17 14:04:25'),
 (412, 1, 'BORROW_APPROVED', 'BORROWING', 44, '{\"user\":\"TCH0001\",\"copy\":\"BOOK036-C1\"}', NULL, '2026-09-17 14:10:31'),
-(413, 31, 'BOOK_REQUESTED', 'BORROWING', 45, '{\"user\":\"TCH0001\",\"copy\":\"BOOK033-C1\",\"pending\":true}', NULL, '2026-09-17 14:24:04'),
 (414, 1, 'BORROW_REJECTED', 'BORROWING', 45, '{\"user\":\"TCH0001\",\"copy\":\"BOOK033-C1\"}', NULL, '2026-09-17 14:24:21'),
-(415, 31, 'EBOOK_READ', 'EBOOK', 16, 'Kinyarwanda', NULL, '2026-09-17 14:53:44'),
-(416, 31, 'EBOOK_READ', 'EBOOK', 16, 'Kinyarwanda', NULL, '2026-09-17 14:53:57'),
-(417, 31, 'BOOK_REQUESTED', 'BORROWING', 46, '{\"user\":\"TCH0001\",\"copy\":\"BOOK034-C1\",\"pending\":true}', NULL, '2026-09-17 15:00:15'),
 (418, 1, 'BORROW_APPROVED', 'BORROWING', 46, '{\"user\":\"TCH0001\",\"copy\":\"BOOK034-C1\"}', NULL, '2026-09-17 15:04:52'),
 (419, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-18 05:31:47'),
 (420, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-18 05:36:55'),
@@ -391,43 +395,27 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (428, 1, 'EBOOK_PROTECTION', 'EBOOK', 16, 'Protected (read-only)', NULL, '2026-09-18 06:29:54'),
 (429, 1, 'EBOOK_PROTECTION', 'EBOOK', 16, 'Unprotected (download allowed)', NULL, '2026-09-18 06:29:56'),
 (430, 1, 'EBOOK_PROTECTION', 'EBOOK', 16, 'Protected (read-only)', NULL, '2026-09-18 06:29:57'),
-(431, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-09-18 06:45:29'),
 (432, 1, 'BOOK_BORROWED', 'BORROWING', 47, '{\"user\":\"LIB0001\",\"copy\":\"BOOK033-C1\"}', NULL, '2026-09-18 07:15:40'),
-(433, 30, 'EBOOK_READ', 'EBOOK', 16, 'Kinyarwanda', NULL, '2026-09-18 07:16:24'),
-(434, 30, 'BOOK_REQUESTED', 'BORROWING', 48, '{\"user\":\"STU0001\",\"copy\":\"BOOK039-C1\",\"pending\":true}', NULL, '2026-09-18 07:17:26'),
 (435, 1, 'BORROW_APPROVED', 'BORROWING', 48, '{\"user\":\"STU0001\",\"copy\":\"BOOK039-C1\"}', NULL, '2026-09-18 07:17:53'),
 (436, 1, 'BOOK_RETURNED', 'RETURN', 26, '{\"copy\":\"BOOK039-C1\",\"fine\":10000,\"condition\":\"DAMAGED\"}', NULL, '2026-09-18 07:40:01'),
 (437, 1, 'BOOK_RETURNED', 'RETURN', 27, '{\"copy\":\"BOOK036-C1\",\"fine\":10000,\"condition\":\"DAMAGED\"}', NULL, '2026-09-18 08:05:07'),
-(438, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-18 10:11:01'),
 (439, 1, 'BOOK_RETURNED', 'RETURN', 28, '{\"copy\":\"BOOK034-C1\",\"fine\":10000,\"condition\":\"DAMAGED\"}', NULL, '2026-09-18 12:55:49'),
 (440, 1, 'EBOOK_READ', 'EBOOK', 16, 'Kinyarwanda', NULL, '2026-09-18 13:16:32'),
 (441, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-18 13:29:11'),
 (442, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-18 13:30:23'),
 (443, 1, 'EBOOK_READ', 'EBOOK', 16, 'Kinyarwanda', NULL, '2026-09-21 05:35:26'),
-(444, 30, 'EBOOK_READ', 'EBOOK', 16, 'Kinyarwanda', NULL, '2026-09-21 05:35:53'),
-(445, 30, 'EBOOK_READ', 'EBOOK', 14, 'French', NULL, '2026-09-21 05:36:17'),
 (446, 1, 'EBOOK_READ', 'EBOOK', 16, 'Kinyarwanda', NULL, '2026-09-21 05:36:34'),
-(447, 30, 'EBOOK_READ', 'EBOOK', 16, 'Kinyarwanda', NULL, '2026-09-21 05:37:05'),
 (448, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-21 06:17:52'),
-(449, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-21 06:18:25'),
-(450, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-09-21 06:18:45'),
 (451, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-21 06:37:06'),
 (452, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-21 06:37:16'),
 (453, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-21 06:37:27'),
 (454, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-21 06:37:46'),
 (455, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-21 06:43:11'),
-(456, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-21 06:50:45'),
-(457, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-09-21 06:58:04'),
 (458, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-21 07:00:09'),
 (459, 1, 'USER_CREATED', 'USER', 32, 'Librarian created STUDENT STU0002', NULL, '2026-09-21 07:00:10'),
 (460, NULL, 'USER_LOGIN', 'USER', 32, 'Login successful', NULL, '2026-09-21 07:00:10'),
-(461, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-09-21 08:20:40'),
 (462, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-21 08:37:49'),
 (463, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-22 05:19:28'),
-(464, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-09-22 05:22:00'),
-(465, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-09-22 05:22:34'),
-(466, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-22 05:23:21'),
-(467, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-09-22 05:41:59'),
 (468, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-22 05:44:03'),
 (469, 1, 'QR_DELETED', 'CARD', 4, 'Deleted card 4 for user 1', NULL, '2026-09-22 07:16:12'),
 (470, 1, 'QR_DELETED', 'CARD', 50, 'Deleted card 50 for user 30', NULL, '2026-09-22 07:17:28'),
@@ -441,10 +429,7 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (478, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-22 10:40:47'),
 (479, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-22 10:46:26'),
 (480, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-22 10:56:23'),
-(481, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-22 10:56:23'),
-(482, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-09-22 10:56:23'),
 (483, NULL, 'USER_LOGIN_QR', 'USER', 32, 'Logged in via QR code', NULL, '2026-09-22 10:56:23'),
-(484, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-09-22 11:07:04'),
 (485, NULL, 'USER_LOGIN_QR', 'USER', 32, 'Logged in via QR code', NULL, '2026-09-22 12:09:10'),
 (486, NULL, 'USER_LOGIN_QR', 'USER', 32, 'Logged in via QR code', NULL, '2026-09-22 12:09:10'),
 (487, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-22 12:10:06'),
@@ -456,11 +441,7 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (493, 1, 'QR_REGENERATED', 'CARD', 60, 'STU0001', NULL, '2026-09-22 12:11:03'),
 (494, 1, 'QR_REGENERATED', 'CARD', 61, 'TCH0001', NULL, '2026-09-22 12:11:03'),
 (495, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-22 12:12:58'),
-(496, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-09-22 12:12:58'),
-(497, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-22 12:51:35'),
-(498, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-22 12:51:35'),
 (499, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-22 12:52:08'),
-(500, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-22 13:05:13'),
 (501, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-22 15:06:29'),
 (502, 1, 'USER_UPDATED', 'USER', 1, '{\"physical_card_no\":\"19848518\"}', NULL, '2026-09-22 15:06:29'),
 (503, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-22 15:06:29'),
@@ -476,8 +457,6 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (513, NULL, 'EBOOK_READ', 'EBOOK', 16, 'Kinyarwanda', NULL, '2026-09-23 08:28:47'),
 (514, NULL, 'EBOOK_READ', 'EBOOK', 16, 'Kinyarwanda', NULL, '2026-09-23 08:39:46'),
 (515, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-23 08:42:38'),
-(516, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-23 08:42:52'),
-(517, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-09-23 08:42:52'),
 (518, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-23 08:42:52'),
 (519, NULL, 'USER_LOGIN_QR', 'USER', 32, 'Logged in via QR code', NULL, '2026-09-23 08:42:52'),
 (520, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-23 08:42:52'),
@@ -492,8 +471,6 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (529, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-23 10:22:19'),
 (530, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-23 13:26:13'),
 (531, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-23 14:35:34'),
-(532, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-09-23 14:35:35'),
-(533, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-23 14:35:35'),
 (534, NULL, 'USER_LOGIN_QR', 'USER', 32, 'Logged in via QR code', NULL, '2026-09-23 14:35:35'),
 (535, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-23 14:53:16'),
 (536, NULL, 'USER_LOGIN_QR', 'USER', 32, 'Logged in via QR code', NULL, '2026-09-23 15:05:18'),
@@ -501,13 +478,7 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (538, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-24 05:10:26'),
 (539, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-09-24 05:48:56'),
 (540, 1, 'EBOOK_ACCESS_MODE', 'EBOOK', 8, 'READ_BORROW', NULL, '2026-09-24 05:49:09'),
-(541, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-09-24 05:49:21'),
-(542, 30, 'BOOK_BORROWED', 'BORROWING', 49, '{\"user\":\"STU0001\",\"copy\":\"EBK008-D1\"}', NULL, '2026-09-24 05:50:04'),
 (543, 1, 'EBOOK_ACCESS_MODE', 'EBOOK', 10, 'BORROW_ONLY', NULL, '2026-09-24 05:50:16'),
-(544, 30, 'BOOK_BORROWED', 'BORROWING', 50, '{\"user\":\"STU0001\",\"copy\":\"EBK010-D1\"}', NULL, '2026-09-24 05:50:17'),
-(545, 30, 'EBOOK_READ', 'EBOOK', 10, 'History', NULL, '2026-09-24 05:50:17'),
-(546, 30, 'BOOK_RETURNED', 'RETURN', 29, '{\"copy\":\"EBK008-D1\",\"fine\":0,\"self_service\":true}', NULL, '2026-09-24 05:51:05'),
-(547, 30, 'BOOK_RETURNED', 'RETURN', 30, '{\"copy\":\"EBK010-D1\",\"fine\":0,\"self_service\":true}', NULL, '2026-09-24 05:51:05'),
 (548, 1, 'EBOOK_ACCESS_MODE', 'EBOOK', 16, 'READ_ONLY', NULL, '2026-09-24 05:51:17'),
 (549, 1, 'EBOOK_ACCESS_MODE', 'EBOOK', 15, 'READ_ONLY', NULL, '2026-09-24 05:51:17'),
 (550, 1, 'EBOOK_ACCESS_MODE', 'EBOOK', 14, 'READ_ONLY', NULL, '2026-09-24 05:51:17'),
@@ -608,8 +579,7 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (704, NULL, 'USER_LOGIN', 'USER', 46, 'Login successful', NULL, '2026-09-29 10:20:10'),
 (706, NULL, 'BOOK_BORROWED', 'BORROWING', 12, '{\"user\":\"BPSTU77210482\",\"copy\":\"BOOK030-C1\"}', NULL, '2026-09-29 10:20:10'),
 (707, NULL, 'BOOK_RETURNED', 'RETURN', 8, '{\"copy\":\"BOOK030-C1\",\"fine\":0,\"condition\":\"GOOD\"}', NULL, '2026-09-29 10:20:10'),
-(708, NULL, 'USER_LOGIN', 'USER', 48, 'Login successful', NULL, '2026-09-29 12:01:52');
-INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`, `details`, `ip_address`, `created_at`) VALUES
+(708, NULL, 'USER_LOGIN', 'USER', 48, 'Login successful', NULL, '2026-09-29 12:01:52'),
 (715, NULL, 'USER_LOGIN', 'USER', 49, 'Login successful', NULL, '2026-09-29 12:02:04'),
 (717, NULL, 'BOOK_BORROWED', 'BORROWING', 13, '{\"user\":\"BPSTU83324726\",\"copy\":\"BOOK034-C1\"}', NULL, '2026-09-29 12:02:04'),
 (718, NULL, 'BOOK_RETURNED', 'RETURN', 9, '{\"copy\":\"BOOK034-C1\",\"fine\":0,\"condition\":\"GOOD\"}', NULL, '2026-09-29 12:02:04'),
@@ -675,7 +645,8 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (855, NULL, 'USER_LOGIN', 'USER', 76, 'Login successful', NULL, '2026-09-29 16:24:00'),
 (862, NULL, 'USER_LOGIN', 'USER', 77, 'Login successful', NULL, '2026-09-29 16:24:17'),
 (863, NULL, 'USER_LOGIN', 'USER', 78, 'Login successful', NULL, '2026-09-29 16:24:18'),
-(865, NULL, 'BOOK_COPY_RELABELLED', 'BOOK_COPY', 164, 'BOOK071-C1 -> YYYYYYYYYYYYYYYYYYYYYYYYYYYYYY', NULL, '2026-09-29 16:24:18'),
+(865, NULL, 'BOOK_COPY_RELABELLED', 'BOOK_COPY', 164, 'BOOK071-C1 -> YYYYYYYYYYYYYYYYYYYYYYYYYYYYYY', NULL, '2026-09-29 16:24:18');
+INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`, `details`, `ip_address`, `created_at`) VALUES
 (866, NULL, 'BOOK_COPY_RELABELLED', 'BOOK_COPY', 164, 'YYYYYYYYYYYYYYYYYYYYYYYYYYYYYY -> BOOK071-C1', NULL, '2026-09-29 16:24:18'),
 (869, NULL, 'BOOK_BORROWED', 'BORROWING', 30, '{\"user\":\"STU7396\",\"copy\":\"97807195331396\"}', NULL, '2026-09-29 16:24:18'),
 (870, NULL, 'BOOK_RETURNED', 'RETURN', 23, '{\"copy\":\"97807195331396\",\"fine\":0,\"condition\":null}', NULL, '2026-09-29 16:24:18'),
@@ -953,14 +924,9 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (1237, NULL, 'USER_LOGIN', 'USER', 111, 'Login successful', NULL, '2026-09-30 12:38:13'),
 (1244, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-30 12:39:59'),
 (1245, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-30 12:45:03'),
-(1246, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-09-30 12:49:48'),
-(1247, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-09-30 12:59:20'),
 (1248, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-09-30 13:01:08'),
 (1249, 1, 'BOOK_ADDED', 'BOOK', 127, 'ewrtyuiklo, 1 copies', NULL, '2026-09-30 13:04:27'),
 (1250, 1, 'BOOK_DELETED', 'BOOK', 127, 'ewrtyuiklo - 1 copy deleted', NULL, '2026-09-30 13:04:36'),
-(1251, 31, 'BOOK_BORROWED', 'BORROWING', 57, '{\"user\":\"TCH0001\",\"copy\":\"EBK008-D1\"}', NULL, '2026-09-30 13:05:53'),
-(1252, 31, 'EBOOK_DOWNLOADED', 'EBOOK', 8, 'Biology S1', NULL, '2026-09-30 13:05:53'),
-(1253, 31, 'BOOK_RETURNED', 'RETURN', 44, '{\"copy\":\"EBK008-D1\",\"fine\":0,\"self_service\":true}', NULL, '2026-09-30 13:07:05'),
 (1257, NULL, 'USER_LOGIN', 'USER', 114, 'Login successful', NULL, '2026-09-30 13:33:10'),
 (1258, NULL, 'USER_LOGIN', 'USER', 115, 'Login successful', NULL, '2026-09-30 13:33:10'),
 (1260, NULL, 'BOOK_COPY_RELABELLED', 'BOOK_COPY', 222, 'BOOK129-C1 -> YYYYYYYYYYYYYYYYYYYYYYYYYYYYYY', NULL, '2026-09-30 13:33:11'),
@@ -969,9 +935,6 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (1265, NULL, 'BOOK_RETURNED', 'RETURN', 45, '{\"copy\":\"97807195331078\",\"fine\":0,\"condition\":null}', NULL, '2026-09-30 13:33:11'),
 (1267, NULL, 'BOOK_BORROWED', 'BORROWING', 60, '{\"user\":\"STU0078\",\"copy\":\"97802620338078\"}', NULL, '2026-09-30 13:33:11'),
 (1268, NULL, 'BOOK_RETURNED', 'RETURN', 46, '{\"copy\":\"97802620338078\",\"fine\":0,\"condition\":null}', NULL, '2026-09-30 13:33:11'),
-(1269, 31, 'BOOK_BORROWED', 'BORROWING', 61, '{\"user\":\"TCH0001\",\"copy\":\"EBK008-D1\"}', NULL, '2026-09-30 13:34:48'),
-(1270, 31, 'EBOOK_DOWNLOADED', 'EBOOK', 8, 'Biology S1', NULL, '2026-09-30 13:34:48'),
-(1271, 31, 'BOOK_RETURNED', 'RETURN', 47, '{\"copy\":\"EBK008-D1\",\"fine\":0,\"self_service\":true}', NULL, '2026-09-30 13:35:50'),
 (1272, 1, 'USER_UPDATED', 'USER', 30, '{\"first_name\":\"mugabo\",\"last_name\":\"patrick\",\"email\":\"mugabo.patrick1312@hopehavenschool.org\",\"phone\":\"0788888888\",\"role\":\"STUDENT\",\"status\":\"ACTIVE\",\"class_name\":\"S1\",\"physical_card_no\":\"\"}', NULL, '2026-09-30 13:39:29'),
 (1273, 1, 'USER_UPDATED', 'USER', 31, '{\"first_name\":\"Ezras\",\"last_name\":\"MITWERI\",\"email\":\"ezras.mitweri1312@hopehavenschool.org\",\"phone\":\"0799999999\",\"role\":\"TEACHER\",\"status\":\"ACTIVE\",\"class_name\":\"\",\"physical_card_no\":\"\"}', NULL, '2026-09-30 13:39:57'),
 (1274, 1, 'USER_UPDATED', 'USER', 30, '{\"first_name\":\"mugabo\",\"last_name\":\"patrick\",\"email\":\"mugabo.patrick1312@hopehavenschool.org\",\"phone\":\"0788888888\",\"role\":\"STUDENT\",\"status\":\"ACTIVE\",\"class_name\":\"S1\",\"physical_card_no\":\"\"}', NULL, '2026-09-30 13:40:04'),
@@ -998,14 +961,9 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (1363, NULL, 'BOOK_BORROWED', 'BORROWING', 84, '{\"user\":\"STU2133\",\"copy\":\"97802620338133\"}', NULL, '2026-09-30 15:07:33'),
 (1364, NULL, 'BOOK_RETURNED', 'RETURN', 62, '{\"copy\":\"97802620338133\",\"fine\":0,\"condition\":null}', NULL, '2026-09-30 15:07:33'),
 (1365, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-10-01 05:08:21'),
-(1366, 30, 'USER_LOGIN_QR', 'USER', 30, 'Logged in via QR code', NULL, '2026-10-01 05:08:33'),
-(1367, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-10-01 05:08:42'),
-(1368, 30, 'BOOK_REQUESTED', 'BORROWING', 85, '{\"user\":\"STU0001\",\"copy\":\"HHO5OIYZW55\",\"pending\":true}', NULL, '2026-10-01 05:10:27'),
 (1369, 1, 'BOOK_ADDED', 'BOOK', 136, 'cfghjkl;\'l, 1 copies', NULL, '2026-10-01 05:12:25'),
-(1370, 30, 'BOOK_REQUESTED', 'BORROWING', 86, '{\"user\":\"STU0001\",\"copy\":\"HHO5OIYZW5S\",\"pending\":true}', NULL, '2026-10-01 05:13:24'),
 (1371, 1, 'BOOK_BORROWED', 'BORROWING', 87, '{\"user\":\"STU0001\",\"copy\":\"HHO5OIYZW5S\"}', NULL, '2026-10-01 05:14:03'),
 (1372, 1, 'BORROW_APPROVED', 'BORROWING', 85, '{\"user\":\"STU0001\",\"copy\":\"HHO5OIYZW55\"}', NULL, '2026-10-01 05:14:26'),
-(1373, 30, 'BOOK_RETURNED', 'RETURN', 63, '{\"copy\":\"HHO5OIYZW55\",\"fine\":0,\"self_service\":true}', NULL, '2026-10-01 05:15:21'),
 (1374, 1, 'BOOK_RETURNED', 'RETURN', 64, '{\"copy\":\"HHO5OIYZW5S\",\"fine\":0,\"condition\":null}', NULL, '2026-10-01 05:16:30'),
 (1384, NULL, 'USER_LOGIN', 'USER', 144, 'Login successful', NULL, '2026-10-01 05:51:42'),
 (1385, NULL, 'USER_LOGIN', 'USER', 145, 'Login successful', NULL, '2026-10-01 05:51:42'),
@@ -1022,7 +980,6 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (1412, NULL, 'BOOK_RETURNED', 'RETURN', 73, '{\"copy\":\"97807195331215\",\"fine\":0,\"condition\":null}', NULL, '2026-10-01 05:52:10'),
 (1414, NULL, 'BOOK_BORROWED', 'BORROWING', 99, '{\"user\":\"STU8215\",\"copy\":\"97802620338215\"}', NULL, '2026-10-01 05:52:10'),
 (1415, NULL, 'BOOK_RETURNED', 'RETURN', 74, '{\"copy\":\"97802620338215\",\"fine\":0,\"condition\":null}', NULL, '2026-10-01 05:52:10'),
-(1416, 31, 'BOOK_REQUESTED', 'BORROWING', 100, '{\"user\":\"TCH0001\",\"copy\":\"HHO5OIYZW5S\",\"pending\":true}', NULL, '2026-10-01 06:40:36'),
 (1417, 1, 'BOOK_BORROWED', 'BORROWING', 101, '{\"user\":\"TCH0001\",\"copy\":\"HHO5OIYZW5S\"}', NULL, '2026-10-01 06:41:06'),
 (1418, 1, 'BOOK_RETURNED', 'RETURN', 75, '{\"copy\":\"HHO5OIYZW5S\",\"fine\":0,\"condition\":null}', NULL, '2026-10-01 06:42:29'),
 (1419, 1, 'BORROW_APPROVED', 'BORROWING', 100, '{\"user\":\"TCH0001\",\"copy\":\"HHO5OIYZW5S\"}', NULL, '2026-10-01 06:42:59'),
@@ -1076,8 +1033,7 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (1502, NULL, 'USER_LOGIN', 'USER', 179, 'Login successful', NULL, '2026-10-01 08:08:05'),
 (1503, NULL, 'USER_LOGIN', 'USER', 180, 'Login successful', NULL, '2026-10-01 08:08:05'),
 (1504, NULL, 'BOOK_BORROWED', 'BORROWING', 120, '{\"user\":\"STUZZDESK\",\"copy\":\"ZZDESK-C1\"}', NULL, '2026-10-01 08:08:05'),
-(1505, NULL, 'BOOK_RETURNED', 'RETURN', 89, '{\"copy\":\"ZZDESK-C1\",\"fine\":0,\"condition\":\"GOOD\"}', NULL, '2026-10-01 08:08:05');
-INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`, `details`, `ip_address`, `created_at`) VALUES
+(1505, NULL, 'BOOK_RETURNED', 'RETURN', 89, '{\"copy\":\"ZZDESK-C1\",\"fine\":0,\"condition\":\"GOOD\"}', NULL, '2026-10-01 08:08:05'),
 (1506, NULL, 'BOOK_BORROWED', 'BORROWING', 121, '{\"user\":\"STUZZDESK\",\"copy\":\"ZZDESK-C1\"}', NULL, '2026-10-01 08:08:05'),
 (1507, NULL, 'BOOK_BORROWED', 'BORROWING', 122, '{\"user\":\"STUZZDESK\",\"copy\":\"EBKZZDESK-D2\"}', NULL, '2026-10-01 08:08:05'),
 (1508, NULL, 'BOOK_RETURNED', 'RETURN', 90, '{\"copy\":\"EBKZZDESK-D2\",\"fine\":0,\"self_service\":true}', NULL, '2026-10-01 08:08:06'),
@@ -1093,7 +1049,6 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (1518, NULL, 'USER_LOGIN', 'USER', 189, 'Login successful', NULL, '2026-10-01 08:20:48'),
 (1525, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-09 05:29:57'),
 (1526, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-09 05:30:17'),
-(1527, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-11-09 05:41:44'),
 (1528, 1, 'EDUCATION_CATEGORY_ADDED', 'EDUCATIONAL_CATEGORY', 1, 'secondary', NULL, '2026-11-09 05:44:48'),
 (1529, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 1, 'S1', NULL, '2026-11-09 05:45:11'),
 (1530, 1, 'USER_UPDATED', 'USER', 30, '{\"first_name\":\"mugabo\",\"last_name\":\"patrick\",\"email\":\"mugabo.patrick1312@hopehavenschool.org\",\"phone\":\"0788888888\",\"role\":\"STUDENT\",\"status\":\"ACTIVE\",\"class_name\":\"S1\",\"educational_category_id\":\"1\",\"secondary_class_id\":\"1\",\"academic_combination_id\":\"\",\"vocational_level_id\":\"\",\"vocational_program_id\":\"\"}', NULL, '2026-11-09 05:46:05'),
@@ -1101,7 +1056,6 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (1532, 1, 'BOOK_ADDED', 'BOOK', 146, 'Autocomplete Registration Test 1794204000, 0 copies', NULL, '2026-11-09 06:07:09'),
 (1533, 1, 'BOOK_COPIES_ADDED', 'BOOK', 146, '{\"title\":\"Autocomplete Registration Test 1794204000\",\"copies\":1,\"codes\":[\"AUTOTEST-1794204429706\"]}', NULL, '2026-11-09 06:07:09'),
 (1534, 1, 'PROFILE_PHOTO_UPDATED', 'USER', 1, '{\"from\":\"/uploads/profiles/profile_1_1789108060410.png\",\"to\":\"/uploads/profiles/profile_1_1794217519925.png\"}', NULL, '2026-11-09 09:45:19'),
-(1535, 31, 'PROFILE_PHOTO_UPDATED', 'USER', 31, '{\"from\":\"/uploads/profiles/profile_31_1790773235845.png\",\"to\":\"/uploads/profiles/profile_31_1794217553533.png\"}', NULL, '2026-11-09 09:45:53'),
 (1536, 1, 'BOOK_ADDED', 'BOOK', 147, 'Muraho! My Name Is Kagarara, 0 copies', NULL, '2026-11-09 09:59:20'),
 (1537, 1, 'BOOK_COPIES_ADDED', 'BOOK', 147, '{\"title\":\"Muraho! My Name Is Kagarara\",\"copies\":5,\"codes\":[\"HHRREFKAG071\",\"HHRREFKAG072\",\"HHRREFKAG073\",\"HHRREFKAG074\",\"HHRREFKAG075\"]}', NULL, '2026-11-09 10:50:49'),
 (1538, 1, 'BOOK_DELETED', 'BOOK', 147, 'Muraho! My Name Is Kagarara - 5 copies deleted', NULL, '2026-11-09 11:07:02'),
@@ -1118,8 +1072,196 @@ INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`,
 (1549, 1, 'DEAR_CLUB_MEMBER_ADDED', 'DEAR_CLUB_MEMBERSHIP', 1, 'Reading; student user 30', NULL, '2026-11-09 14:46:41'),
 (1550, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-10 06:35:32'),
 (1551, 1, 'BOOK_RETIRED', 'BOOK', 136, 'cfghjkl;\'l - 1 copies retired (DECOMMISSIONED)', NULL, '2026-11-10 07:46:13'),
-(1552, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-11-10 09:24:28'),
-(1553, 31, 'USER_LOGIN_QR', 'USER', 31, 'Logged in via QR code', NULL, '2026-11-10 09:25:40');
+(1554, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-10 11:20:32'),
+(1559, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-10 11:34:07'),
+(1560, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-11 05:50:08'),
+(1562, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-11 08:37:02'),
+(1563, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-11 08:38:50'),
+(1565, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-11 08:41:23'),
+(1566, 1, 'BOOK_DELETED', 'BOOK', 149, 'Muraho! My Name Is Kagarara - 43 copies deleted', NULL, '2026-11-11 08:42:10'),
+(1567, 1, 'BOOK_ADDED', 'BOOK', 150, 'my name is kagarara, 0 copies', NULL, '2026-11-11 08:43:44'),
+(1568, 1, 'BOOK_COPIES_ADDED', 'BOOK', 150, '{\"title\":\"my name is kagarara\",\"copies\":1,\"codes\":[\"HHQR1YJRE5Z\"]}', NULL, '2026-11-11 08:44:19'),
+(1569, 1, 'BOOK_ADDED', 'BOOK', 151, 'drftyguiop, 0 copies', NULL, '2026-11-11 08:52:36'),
+(1570, 1, 'DEAR_CLUB_MEMBER_ADDED', 'DEAR_CLUB_MEMBERSHIP', 2, 'Chess; student user 30', NULL, '2026-11-11 09:10:50'),
+(1573, 1, 'BOOK_COPIES_ADDED', 'BOOK', 150, '{\"title\":\"my name is kagarara\",\"copies\":1,\"codes\":[\"HHR1377278225\"]}', NULL, '2026-11-11 10:06:45'),
+(1574, 1, 'BOOK_BORROWED', 'BORROWING', 126, '{\"user\":\"TCH0001\",\"copy\":\"HHR1377278225\"}', NULL, '2026-11-11 10:11:31'),
+(1575, 1, 'BOOK_RETURNED', 'RETURN', 92, '{\"copy\":\"HHR1377278225\",\"fine\":0,\"condition\":\"GOOD\",\"replacement_value\":40000,\"charge\":0,\"damage_percent\":0}', NULL, '2026-11-11 10:12:44'),
+(1576, 1, 'BOOK_BORROWED', 'BORROWING', 127, '{\"user\":\"TCH0001\",\"copy\":\"HHR1377278225\"}', NULL, '2026-11-11 10:17:37'),
+(1577, 1, 'BOOK_RETURNED', 'RETURN', 93, '{\"copy\":\"HHR1377278225\",\"fine\":0,\"condition\":\"GOOD\",\"replacement_value\":40000,\"charge\":0,\"damage_percent\":0}', NULL, '2026-11-11 10:18:12'),
+(1578, 1, 'BOOK_BORROWED', 'BORROWING', 128, '{\"user\":\"STU0001\",\"copy\":\"HHR1377278225\"}', NULL, '2026-11-11 10:31:08'),
+(1579, 1, 'BOOK_RETURNED', 'RETURN', 94, '{\"copy\":\"HHR1377278225\",\"fine\":0,\"condition\":\"GOOD\",\"replacement_value\":40000,\"charge\":0,\"damage_percent\":0}', NULL, '2026-11-11 10:32:36'),
+(1580, 1, 'BOOK_BORROWED', 'BORROWING', 129, '{\"user\":\"TCH0001\",\"copy\":\"HHR1377278225\"}', NULL, '2026-11-11 10:35:28'),
+(1581, 1, 'BOOK_RETURNED', 'RETURN', 95, '{\"copy\":\"HHR1377278225\",\"fine\":0,\"condition\":\"GOOD\",\"replacement_value\":40000,\"charge\":0,\"damage_percent\":0}', NULL, '2026-11-11 10:36:09'),
+(1582, 1, 'BOOK_BORROWED', 'BORROWING', 130, '{\"user\":\"TCH0001\",\"copy\":\"HHR1377278225\"}', NULL, '2026-11-11 10:40:29'),
+(1583, 1, 'CATEGORY_ADDED', 'CATEGORY', 11, 'FICTION', NULL, '2026-11-11 10:51:50'),
+(1584, 1, 'BOOK_ADDED', 'BOOK', 152, 'CRIME AND PUNISHMENT, 0 copies', NULL, '2026-11-11 11:00:40'),
+(1585, 1, 'BOOK_COPIES_ADDED', 'BOOK', 152, '{\"title\":\"CRIME AND PUNISHMENT\",\"copies\":3,\"codes\":[\"HHRFICDOS001\",\"HHRFICDOS002\",\"HHRFICDOS003\"]}', NULL, '2026-11-11 11:02:52'),
+(1586, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-11 11:14:42'),
+(1587, 1, 'DEAR_CLUB_MEMBERSHIP_UPDATED', 'DEAR_CLUB_MEMBERSHIP', 1, 'Reading', NULL, '2026-11-12 06:57:14');
+INSERT INTO `audit_logs` (`id`, `user_id`, `action`, `entity_type`, `entity_id`, `details`, `ip_address`, `created_at`) VALUES
+(1588, 1, 'DEAR_CLUB_MEMBERSHIP_UPDATED', 'DEAR_CLUB_MEMBERSHIP', 1, 'Reading', NULL, '2026-11-12 06:57:18'),
+(1590, 1, 'DEAR_CLUB_MEMBERSHIP_UPDATED', 'DEAR_CLUB_MEMBERSHIP', 1, 'Reading', NULL, '2026-11-12 06:58:53'),
+(1591, 1, 'DEAR_CLUB_MEMBERSHIP_UPDATED', 'DEAR_CLUB_MEMBERSHIP', 1, 'Reading', NULL, '2026-11-12 06:58:57'),
+(1594, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-12 08:19:43'),
+(1595, 1, 'BOOK_BORROWED', 'BORROWING', 131, '{\"user\":\"TCH0001\",\"copy\":\"HHRFICDOS001\"}', NULL, '2026-11-12 08:24:57'),
+(1596, 1, 'BOOK_RETURNED', 'RETURN', 96, '{\"copy\":\"HHRFICDOS001\",\"fine\":0,\"condition\":\"GOOD\",\"replacement_value\":21000,\"charge\":0,\"damage_percent\":0}', NULL, '2026-11-12 08:25:28'),
+(1597, 1, 'BOOK_RETURNED', 'RETURN', 97, '{\"copy\":\"HHR1377278225\",\"fine\":0,\"condition\":\"GOOD\",\"replacement_value\":40000,\"charge\":0,\"damage_percent\":0}', NULL, '2026-11-12 08:30:29'),
+(1598, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-12 08:33:30'),
+(1599, 1, 'EDUCATION_CATEGORY_ADDED', 'EDUCATIONAL_CATEGORY', 2, 'leve 4', NULL, '2026-11-12 08:43:10'),
+(1600, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 4, 's4 b', NULL, '2026-11-12 08:43:30'),
+(1601, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-12 08:59:03'),
+(1602, 1, 'EDUCATION_CATEGORY_ADDED', 'EDUCATIONAL_CATEGORY', 3, 'O\' Level', NULL, '2026-11-12 09:02:46'),
+(1603, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 5, 'S1 ELIJAH', NULL, '2026-11-12 09:03:28'),
+(1604, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 6, 'S1 FRED', NULL, '2026-11-12 09:03:54'),
+(1605, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 7, 'S1 JEAN', NULL, '2026-11-12 09:04:17'),
+(1606, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 8, 'S1 JAMES', NULL, '2026-11-12 09:04:47'),
+(1607, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 9, 'S2 DANIEL', NULL, '2026-11-12 09:07:04'),
+(1608, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 10, 'S2 FAUSTIN', NULL, '2026-11-12 09:07:26'),
+(1609, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 11, 'S2 GHISLAIN', NULL, '2026-11-12 09:07:48'),
+(1610, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 12, 'S2 SUSAN', NULL, '2026-11-12 09:08:43'),
+(1611, 1, 'EDUCATION_CATEGORY_DELETED', 'EDUCATIONAL_CATEGORY', 2, 'leve 4', NULL, '2026-11-12 09:09:23'),
+(1612, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 13, 'S3 EVARISTE', NULL, '2026-11-12 09:10:05'),
+(1613, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 14, 'S3 LIZ', NULL, '2026-11-12 09:10:23'),
+(1614, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 15, 'S3 SAFARI', NULL, '2026-11-12 09:10:42'),
+(1615, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 16, 'S3 SAMUEL', NULL, '2026-11-12 09:11:05'),
+(1616, 1, 'STUDENT_CLASS_TRANSFERRED', 'USER', 30, 'Transferred STU0001 from secondary · s3 to S1 ELIJAH', NULL, '2026-11-12 09:12:16'),
+(1617, 1, 'EDUCATION_CATEGORY_DELETED', 'EDUCATIONAL_CATEGORY', 1, 'secondary', NULL, '2026-11-12 09:12:28'),
+(1618, 1, 'EDUCATION_CATEGORY_ADDED', 'EDUCATIONAL_CATEGORY', 4, 'A\' Level', NULL, '2026-11-12 09:12:56'),
+(1620, 1, 'EDUCATION_CATEGORY_ADDED', 'EDUCATIONAL_CATEGORY', 5, 'TVET', NULL, '2026-11-12 09:28:35'),
+(1621, 1, 'VOCATIONAL_LEVEL_ADDED', 'VOCATIONAL_LEVEL', 1, 'L3 SOD', NULL, '2026-11-12 09:29:36'),
+(1622, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 17, 'S4 MS I', NULL, '2026-11-12 09:32:21'),
+(1623, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 18, 'S4 MS II', NULL, '2026-11-12 09:32:38'),
+(1624, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 19, 'S5 MSI_214', NULL, '2026-11-12 09:33:33'),
+(1625, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 20, 'S5 MSI_215', NULL, '2026-11-12 09:33:53'),
+(1626, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 21, 'S5 MSII_305', NULL, '2026-11-12 09:35:09'),
+(1627, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 25, 'JFTRGGHTOHO', NULL, '2026-11-12 09:38:15'),
+(1628, 1, 'SECONDARY_CLASS_DELETED', 'SECONDARY_CLASS', 25, 'JFTRGGHTOH', NULL, '2026-11-12 09:38:22'),
+(1629, 1, 'SECONDARY_CLASS_UPDATED', 'SECONDARY_CLASS', 21, 'S5 MSII_305', NULL, '2026-11-12 09:39:08'),
+(1630, 1, 'SECONDARY_CLASS_UPDATED', 'SECONDARY_CLASS', 21, 'S5 MSII_305', NULL, '2026-11-12 09:39:26'),
+(1631, 1, 'SECONDARY_CLASS_UPDATED', 'SECONDARY_CLASS', 21, 'S5 MSII_305', NULL, '2026-11-12 09:39:51'),
+(1632, 1, 'SECONDARY_CLASS_UPDATED', 'SECONDARY_CLASS', 19, 'S5 MSI_2146', NULL, '2026-11-12 09:40:00'),
+(1633, 1, 'SECONDARY_CLASS_UPDATED', 'SECONDARY_CLASS', 21, 'S5 MSII_305', NULL, '2026-11-12 09:46:32'),
+(1634, 1, 'VOCATIONAL_PROGRAM_ADDED', 'VOCATIONAL_PROGRAM', 1, 'SOD', NULL, '2026-11-12 09:47:40'),
+(1635, 1, 'ACADEMIC_COMBINATION_ADDED', 'ACADEMIC_COMBINATION', 1, 'MS II', NULL, '2026-11-12 09:48:06'),
+(1636, 1, 'ACADEMIC_COMBINATION_ADDED', 'ACADEMIC_COMBINATION', 2, 'MS I', NULL, '2026-11-12 09:48:15'),
+(1637, 1, 'ACADEMIC_COMBINATION_ADDED', 'ACADEMIC_COMBINATION', 3, 'MSII_305', NULL, '2026-11-12 09:48:32'),
+(1638, 1, 'ACADEMIC_COMBINATION_ADDED', 'ACADEMIC_COMBINATION', 4, 'MSI_214', NULL, '2026-11-12 09:48:45'),
+(1639, 1, 'ACADEMIC_COMBINATION_ADDED', 'ACADEMIC_COMBINATION', 5, 'MSI_215', NULL, '2026-11-12 09:48:56'),
+(1640, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 37, 'MSII_308', NULL, '2026-11-12 09:49:26'),
+(1641, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 38, 'AUTO TEST CLASS 2026-11-12', NULL, '2026-11-12 09:50:53'),
+(1642, 1, 'SECONDARY_CLASS_UPDATED', 'SECONDARY_CLASS', 38, 'AUTO TEST CLASS RENAMED 2026-11-12', NULL, '2026-11-12 09:50:53'),
+(1643, 1, 'SECONDARY_CLASS_DELETED', 'SECONDARY_CLASS', 38, 'AUTO TEST CLASS RENAMED 2026-11-12', NULL, '2026-11-12 09:50:53'),
+(1644, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 39, 'HTTP TEST LONG CLASS 2026', NULL, '2026-11-12 09:52:52'),
+(1645, 1, 'SECONDARY_CLASS_UPDATED', 'SECONDARY_CLASS', 39, 'HTTP TEST LONG CLASS 2026 RENAMED', NULL, '2026-11-12 09:52:53'),
+(1646, 1, 'SECONDARY_CLASS_DELETED', 'SECONDARY_CLASS', 39, 'HTTP TEST LONG CLASS 2026 RENAMED', NULL, '2026-11-12 09:52:53'),
+(1647, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-12 09:53:06'),
+(1648, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 40, 'S4 ARH', NULL, '2026-11-12 09:55:00'),
+(1649, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 41, 'S5 ARH', NULL, '2026-11-12 09:55:23'),
+(1650, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 42, 'S6 HGL', NULL, '2026-11-12 09:55:40'),
+(1651, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 43, 'S6 MCB', NULL, '2026-11-12 09:55:58'),
+(1652, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 44, 'S6 MCE', NULL, '2026-11-12 09:56:11'),
+(1653, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 45, 'S6 MPC', NULL, '2026-11-12 09:56:28'),
+(1654, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 46, 'S6 MPG', NULL, '2026-11-12 09:56:45'),
+(1655, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 47, 'S6 PCB', NULL, '2026-11-12 09:56:59'),
+(1656, 1, 'SECONDARY_CLASS_UPDATED', 'SECONDARY_CLASS', 37, 'S5 MSII_308', NULL, '2026-11-12 09:57:39'),
+(1657, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 48, 'S4 ANP', NULL, '2026-11-12 09:58:18'),
+(1658, 1, 'STUDENT_CLASS_TRANSFERRED', 'USER', 30, 'Transferred STU0001 from O\' Level · S1 ELIJAH to S2 DANIEL', NULL, '2026-11-12 10:03:15'),
+(1659, 1, 'CATEGORY_UPDATED', 'CATEGORY', 1, 'CBC TEXTS', NULL, '2026-11-12 10:17:26'),
+(1660, 1, 'CATEGORY_DELETED', 'CATEGORY', 2, 'Nov Books', NULL, '2026-11-12 10:18:23'),
+(1661, 1, 'CATEGORY_UPDATED', 'CATEGORY', 3, 'Reference Books', NULL, '2026-11-12 10:18:39'),
+(1662, 1, 'CATEGORY_UPDATED', 'CATEGORY', 1, 'CBC Texts', NULL, '2026-11-12 10:18:49'),
+(1663, 1, 'CATEGORY_UPDATED', 'CATEGORY', 11, 'Fiction', NULL, '2026-11-12 10:19:03'),
+(1664, 1, 'CATEGORY_ADDED', 'CATEGORY', 12, 'Special Collection', NULL, '2026-11-12 10:19:43'),
+(1665, 1, 'CATEGORY_UPDATED', 'CATEGORY', 4, 'Devotional Books', NULL, '2026-11-12 10:20:37'),
+(1666, 1, 'CATEGORY_ADDED', 'CATEGORY', 13, 'Rwanda Collection', NULL, '2026-11-12 10:21:37'),
+(1667, 1, 'CATEGORY_ADDED', 'CATEGORY', 14, 'Games Collection', NULL, '2026-11-12 10:22:17'),
+(1668, 1, 'CATEGORY_ADDED', 'CATEGORY', 15, 'Periodicals Collection', NULL, '2026-11-12 10:23:17'),
+(1669, 1, 'CATEGORY_ADDED', 'CATEGORY', 16, 'Revision Guides', NULL, '2026-11-12 10:28:07'),
+(1670, 1, 'CATEGORY_ADDED', 'CATEGORY', 17, 'Lost and Found', NULL, '2026-11-12 10:35:10'),
+(1671, 1, 'BOOK_BORROWED', 'BORROWING', 132, '{\"user\":\"STU0001\",\"copy\":\"EBK008-D1\"}', NULL, '2026-11-12 12:59:09'),
+(1672, 1, 'SECONDARY_CLASS_ADDED', 'SECONDARY_CLASS', 49, 'UI TEST LONG CLASS 2026', NULL, '2026-11-13 06:32:38'),
+(1673, 1, 'SECONDARY_CLASS_DELETED', 'SECONDARY_CLASS', 49, 'UI TEST LONG CLASS 2026', NULL, '2026-11-13 06:32:39'),
+(1674, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-13 06:34:37'),
+(1675, 1, 'BOOK_BORROWED', 'BORROWING', 133, '{\"user\":\"STU0001\",\"copy\":\"HHQR1YJRE5Z\"}', NULL, '2026-11-13 06:38:58'),
+(1676, 1, 'BOOK_RETURNED', 'RETURN', 98, '{\"copy\":\"HHQR1YJRE5Z\",\"fine\":0,\"condition\":\"GOOD\",\"replacement_value\":40000,\"charge\":0,\"damage_percent\":0}', NULL, '2026-11-13 06:39:01'),
+(1677, 1, 'BOOK_BORROWED', 'BORROWING', 134, '{\"user\":\"STU0001\",\"copy\":\"HHQR1YJRE5Z\"}', NULL, '2026-11-13 06:39:33'),
+(1678, 1, 'BOOK_BORROWED', 'BORROWING', 135, '{\"user\":\"STU0001\",\"copy\":\"HHR1377278225\"}', NULL, '2026-11-13 06:39:34'),
+(1679, 1, 'BOOK_RETURNED', 'RETURN', 99, '{\"copy\":\"HHQR1YJRE5Z\",\"fine\":0,\"condition\":\"GOOD\",\"replacement_value\":40000,\"charge\":0,\"damage_percent\":0}', NULL, '2026-11-13 06:39:34'),
+(1680, 1, 'BOOK_RETURNED', 'RETURN', 100, '{\"copy\":\"HHR1377278225\",\"fine\":0,\"condition\":\"GOOD\",\"replacement_value\":40000,\"charge\":0,\"damage_percent\":0}', NULL, '2026-11-13 06:39:35'),
+(1681, 1, 'BOOK_BORROWED', 'BORROWING', 136, '{\"user\":\"STU0001\",\"copy\":\"HHQR1YJRE5Z\"}', NULL, '2026-11-13 06:41:30'),
+(1682, 1, 'BOOK_RETURNED', 'RETURN', 101, '{\"copy\":\"HHQR1YJRE5Z\",\"fine\":0,\"condition\":\"GOOD\",\"replacement_value\":40000,\"charge\":0,\"damage_percent\":0}', NULL, '2026-11-13 06:41:31'),
+(1683, 1, 'BOOK_BORROWED', 'BORROWING', 137, '{\"user\":\"STU0001\",\"copy\":\"HHQR1YJRE5Z\"}', NULL, '2026-11-13 06:41:45'),
+(1684, 1, 'BOOK_BORROWED', 'BORROWING', 138, '{\"user\":\"STU0001\",\"copy\":\"HHR1377278225\"}', NULL, '2026-11-13 06:41:45'),
+(1685, 1, 'BOOK_RETURNED', 'RETURN', 102, '{\"copy\":\"HHQR1YJRE5Z\",\"fine\":0,\"condition\":\"GOOD\",\"replacement_value\":40000,\"charge\":0,\"damage_percent\":0}', NULL, '2026-11-13 06:41:46'),
+(1686, 1, 'BOOK_RETURNED', 'RETURN', 103, '{\"copy\":\"HHR1377278225\",\"fine\":0,\"condition\":\"GOOD\",\"replacement_value\":40000,\"charge\":0,\"damage_percent\":0}', NULL, '2026-11-13 06:41:46'),
+(1687, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-13 10:20:14'),
+(1688, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-13 10:31:15'),
+(1689, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-13 10:52:51'),
+(1690, 1, 'SUPER_ADMIN_ASSIGNED', 'ADMIN', 1, 'Confirmed Super Admin role assigned to existing LIB0001 account; password and account data preserved.', NULL, '2026-11-13 10:59:03'),
+(1691, 1, 'USER_CREATED', 'USER', 192, 'Bulk librarian created STUDENT STU0002 (worksheet Students, row 2)', NULL, '2026-11-13 13:28:03'),
+(1695, 1, 'ADMIN_CREATED', 'ADMIN', 193, '{\"account_reference\":\"ADM0001\",\"former_role\":\"SECONDARY_ADMIN\",\"personal_details_anonymized\":true}', NULL, '2026-11-13 13:56:07'),
+(1696, 1, 'ADMIN_UPDATED', 'ADMIN', 193, '{\"account_reference\":\"ADM0001\",\"former_role\":\"SECONDARY_ADMIN\",\"personal_details_anonymized\":true}', NULL, '2026-11-13 14:22:21'),
+(1697, 1, 'ADMIN_UPDATED', 'ADMIN', 193, '{\"account_reference\":\"ADM0001\",\"former_role\":\"SECONDARY_ADMIN\",\"personal_details_anonymized\":true}', NULL, '2026-11-13 14:33:24'),
+(1698, 1, 'ADMIN_DELETED', 'ADMIN', 193, '{\"account_reference\":\"ADM0001\",\"former_role\":\"SECONDARY_ADMIN\",\"personal_details_anonymized\":true}', NULL, '2026-11-13 14:53:01'),
+(1705, 1, 'ADMIN_UPDATED', 'ADMIN', 193, '{\"account_reference\":\"ADM0001\",\"former_role\":\"SECONDARY_ADMIN\",\"personal_details_anonymized\":true}', NULL, '2026-11-13 14:57:59'),
+(1706, 1, 'ADMIN_UPDATED', 'ADMIN', 193, '{\"account_reference\":\"ADM0001\",\"former_role\":\"SECONDARY_ADMIN\",\"personal_details_anonymized\":true}', NULL, '2026-11-13 14:58:13'),
+(1726, 1, 'ADMIN_PERMANENTLY_DELETED', 'ADMIN', 193, '{\"customer_id\":\"ADM0001\",\"former_role\":\"SECONDARY_ADMIN\",\"personal_account_data_anonymized\":true,\"historical_records_retained\":true}', NULL, '2026-11-16 06:08:54'),
+(1727, 1, 'ADMIN_CREATED', 'ADMIN', 201, '{\"customer_id\":\"ADM0002\",\"email\":\"mugabo@hopehavenschool.org\",\"role\":\"SECONDARY_ADMIN\",\"role_title\":\"primary librarian\",\"educational_responsibility\":\"management of library\",\"delivery_method\":\"LINK\"}', NULL, '2026-11-16 07:34:17'),
+(1728, 201, 'ADMIN_PASSWORD_SETUP_COMPLETED', 'ADMIN', 201, '{\"purpose\":\"INVITE\"}', NULL, '2026-11-16 07:35:38'),
+(1729, 201, 'USER_LOGIN', 'USER', 201, 'Login successful', NULL, '2026-11-16 07:36:39'),
+(1730, 201, 'USER_LOGIN', 'USER', 201, 'Login successful', NULL, '2026-11-16 08:20:57'),
+(1731, 1, 'ADMIN_PASSWORD_RESET', 'ADMIN', 201, '{\"customer_id\":\"ADM0002\",\"email\":\"mugabo@hopehavenschool.org\",\"expires_in_hours\":24}', NULL, '2026-11-16 08:48:32'),
+(1732, 201, 'USER_LOGIN', 'USER', 201, 'Login successful', NULL, '2026-11-16 08:49:17'),
+(1733, 1, 'ADMIN_PASSWORD_RESET', 'ADMIN', 201, '{\"customer_id\":\"ADM0002\",\"email\":\"mugabo@hopehavenschool.org\",\"expires_in_hours\":24}', NULL, '2026-11-16 08:51:30'),
+(1734, 201, 'USER_LOGIN', 'USER', 201, 'Login successful', NULL, '2026-11-16 08:52:31'),
+(1735, 201, 'PASSWORD_CHANGED', 'USER', 201, 'Temporary password replaced (first login)', NULL, '2026-11-16 08:52:54'),
+(1736, 201, 'USER_LOGIN', 'USER', 201, 'Login successful', NULL, '2026-11-16 12:20:04'),
+(1737, 201, 'PROFILE_PHOTO_UPDATED', 'USER', 201, '{\"from\":null,\"to\":\"/uploads/profiles/profile_201_1794833781451.jpg\"}', NULL, '2026-11-16 12:56:21'),
+(1738, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-11-17 08:42:40'),
+(1739, 1, 'ADMIN_PASSWORD_RESET', 'ADMIN', 1, '{\"customer_id\":\"LIB0001\",\"email\":\"librarian@hopehavenschool.org\",\"expires_in_hours\":24}', NULL, '2026-11-17 08:43:43'),
+(1741, 1, 'SUPER_ADMIN_QR_LOGIN', 'USER', 1, 'First-login password setup cleared by QR card sign-in', NULL, '2026-11-17 12:57:37'),
+(1742, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-17 12:57:37'),
+(1743, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-17 12:57:37'),
+(1744, 1, 'SUPER_ADMIN_QR_LOGIN', 'USER', 1, 'First-login password setup cleared by QR card sign-in', NULL, '2026-11-17 12:57:52'),
+(1745, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-17 12:57:52'),
+(1746, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-17 12:57:52'),
+(1747, 1, 'SUPER_ADMIN_QR_LOGIN', 'USER', 1, 'First-login password setup cleared by QR card sign-in', NULL, '2026-11-17 13:00:48'),
+(1748, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-17 13:00:48'),
+(1749, 1, 'SUPER_ADMIN_QR_LOGIN', 'USER', 1, 'First-login password setup cleared by QR card sign-in', NULL, '2026-11-17 13:01:19'),
+(1750, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-17 13:01:19'),
+(1751, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-17 13:02:30'),
+(1752, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-17 13:03:00'),
+(1753, 1, 'USER_DELETED', 'USER', 192, 'STU0002 deleted by librarian', NULL, '2026-11-17 13:13:35'),
+(1754, 1, 'BOOK_RETURNED', 'RETURN', 104, '{\"copy\":\"EBK008-D1\",\"fine\":0,\"condition\":\"GOOD\",\"replacement_value\":20000,\"compensation\":0,\"compensation_currency_code\":\"RWF\",\"charge\":0,\"damage_percent\":0}', NULL, '2026-11-17 13:21:37'),
+(1755, 1, 'USER_DELETED', 'USER', 31, 'TCH0001 deleted by librarian', NULL, '2026-11-17 13:22:29'),
+(1756, 1, 'BOOK_DELETED', 'BOOK', 151, 'drftyguiop - 0 copies deleted', NULL, '2026-11-17 13:30:18'),
+(1757, 1, 'DEAR_CLUB_MEMBERSHIP_REMOVED', 'DEAR_CLUB_MEMBERSHIP', 1, 'Reading; student user 30; status ACTIVE', NULL, '2026-11-17 13:42:17'),
+(1758, 1, 'DEAR_CLUB_MEMBERSHIP_REMOVED', 'DEAR_CLUB_MEMBERSHIP', 2, 'Chess; student user 30; status ACTIVE', NULL, '2026-11-17 13:42:55'),
+(1759, 1, 'USER_DELETED', 'USER', 30, 'STU0001 deleted by librarian', NULL, '2026-11-17 13:43:08'),
+(1760, 1, 'USER_LOGIN_QR', 'USER', 1, 'Logged in via QR code', NULL, '2026-11-17 13:44:18'),
+(1761, 1, 'ADMIN_PASSWORD_RESET', 'ADMIN', 201, '{\"customer_id\":\"ADM0002\",\"email\":\"mugabo@hopehavenschool.org\",\"expires_in_hours\":24}', NULL, '2026-11-17 13:45:42'),
+(1762, 1, 'ADMIN_PASSWORD_RESET', 'ADMIN', 201, '{\"customer_id\":\"ADM0002\",\"email\":\"mugabo@hopehavenschool.org\",\"expires_in_hours\":24}', NULL, '2026-11-17 13:49:20'),
+(1763, 1, 'USER_DELETED', 'USER', 207, 'STU528237 deleted by librarian', NULL, '2026-11-17 13:52:32'),
+(1764, 1, 'USER_DELETED', 'USER', 208, 'STU567660 deleted by librarian', NULL, '2026-11-17 13:53:04'),
+(1765, 1, 'ADMIN_PASSWORD_RESET', 'ADMIN', 201, '{\"customer_id\":\"ADM0002\",\"email\":\"mugabo@hopehavenschool.org\",\"expires_in_hours\":24}', NULL, '2026-11-18 07:14:39'),
+(1766, 1, 'ADMIN_PASSWORD_RESET', 'ADMIN', 201, '{\"customer_id\":\"ADM0002\",\"email\":\"mugabo@hopehavenschool.org\",\"expires_in_hours\":24}', NULL, '2026-11-18 07:15:18'),
+(1767, 1, 'ADMIN_PASSWORD_RESET', 'ADMIN', 201, '{\"customer_id\":\"ADM0002\",\"email\":\"mugabo@hopehavenschool.org\",\"expires_in_hours\":24}', NULL, '2026-11-18 07:20:34'),
+(1768, 1, 'ADMIN_PASSWORD_RESET', 'ADMIN', 201, '{\"customer_id\":\"ADM0002\",\"email\":\"mugabo@hopehavenschool.org\",\"expires_in_hours\":24}', NULL, '2026-11-18 07:21:33'),
+(1769, 1, 'ADMIN_PASSWORD_RESET', 'ADMIN', 201, '{\"customer_id\":\"ADM0002\",\"email\":\"mugabo@hopehavenschool.org\",\"expires_in_hours\":24}', NULL, '2026-11-18 07:42:14'),
+(1770, 1, 'ADMIN_PASSWORD_RESET', 'ADMIN', 201, '{\"customer_id\":\"ADM0002\",\"email\":\"mugabo@hopehavenschool.org\",\"expires_in_hours\":24}', NULL, '2026-11-18 08:08:04'),
+(1771, 201, 'USER_LOGIN', 'USER', 201, 'Login successful', NULL, '2026-11-18 08:09:54'),
+(1772, 1, 'ADMIN_PASSWORD_RESET', 'ADMIN', 201, '{\"customer_id\":\"ADM0002\",\"email\":\"mugabo@hopehavenschool.org\",\"expires_in_hours\":24}', NULL, '2026-11-18 08:11:48'),
+(1773, 201, 'USER_LOGIN', 'USER', 201, 'Login successful', NULL, '2026-11-18 08:11:59'),
+(1774, 201, 'PASSWORD_CHANGED', 'USER', 201, 'Temporary password replaced (first login)', NULL, '2026-11-18 08:12:29'),
+(1775, 1, 'ADMIN_PASSWORD_RESET', 'ADMIN', 1, '{\"customer_id\":\"LIB0001\",\"email\":\"librarian@hopehavenschool.org\",\"expires_in_hours\":24}', NULL, '2026-11-18 08:15:03'),
+(1776, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-11-18 08:15:44'),
+(1777, 1, 'PASSWORD_CHANGED', 'USER', 1, 'Temporary password replaced (first login)', NULL, '2026-11-18 08:16:37'),
+(1778, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-11-18 08:17:53'),
+(1779, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-11-18 08:27:39'),
+(1780, 1, 'USER_LOGIN', 'USER', 1, 'Login successful', NULL, '2026-11-18 08:27:58'),
+(1781, 1, 'ADMIN_PASSWORD_RESET', 'ADMIN', 201, '{\"customer_id\":\"ADM0002\",\"email\":\"mugabo@hopehavenschool.org\",\"expires_in_hours\":24}', NULL, '2026-11-18 09:17:45'),
+(1782, 201, 'USER_LOGIN', 'USER', 201, 'Login successful', NULL, '2026-11-18 09:18:25'),
+(1783, 201, 'PASSWORD_CHANGED', 'USER', 201, 'Temporary password replaced (first login)', NULL, '2026-11-18 09:19:12');
 
 -- --------------------------------------------------------
 
@@ -1137,6 +1279,7 @@ CREATE TABLE `barcode_sequences` (
 --
 
 INSERT INTO `barcode_sequences` (`prefix`, `last_value`) VALUES
+('HHRFICDOS', 3),
 ('HHRREFAUT', 2),
 ('HHRREFKAG', 118);
 
@@ -1181,22 +1324,21 @@ CREATE TABLE `books` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `price` decimal(10,2) DEFAULT NULL,
+  `currency_code` char(3) NOT NULL DEFAULT 'USD',
   `book_barcode` varchar(50) DEFAULT NULL,
   `damaged_charge` decimal(10,2) DEFAULT NULL,
   `severe_damaged_charge` decimal(10,2) DEFAULT NULL,
   `lost_book_charge` decimal(10,2) DEFAULT NULL,
-  `shelf_location_id` int(11) DEFAULT NULL
+  `shelf_location_id` int(11) DEFAULT NULL,
+  `owner_admin_id` int(11) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 --
 -- Dumping data for table `books`
 --
 
-INSERT INTO `books` (`id`, `title`, `author`, `category`, `subject`, `isbn`, `language_id`, `section`, `grade_level`, `publisher`, `publish_year`, `shelf_location`, `total_copies`, `available_copies`, `description`, `cover_image`, `created_at`, `updated_at`, `price`, `book_barcode`, `damaged_charge`, `severe_damaged_charge`, `lost_book_charge`, `shelf_location_id`) VALUES
-(128, 'Biology S1', 'nesa', 'Digital', '', NULL, NULL, NULL, '', 'Hope Haven Library', NULL, NULL, 1, 1, 'Digital copy of Biology S1', '/uploads/covers/1794304173129_e96024f4-632c-400e-9ee9-a10524e9236a.png', '2026-09-30 13:05:53', '2026-11-10 09:49:33', NULL, NULL, NULL, NULL, NULL, NULL),
-(131, 'guide to dessection', 'nesa', 'Reference Books', 'Literature', NULL, NULL, NULL, 'S1', '', NULL, NULL, 1, 1, '', '/uploads/covers/1794304156293_9f148620-ac0d-45c8-9150-01cdd95948bf.png', '2026-09-30 13:47:42', '2026-11-10 09:49:16', NULL, NULL, NULL, NULL, NULL, NULL),
-(136, 'cfghjkl;\'l', 'sdfghjkl;', 'Reference Books', 'Physics', NULL, NULL, NULL, 'S1', NULL, NULL, 'fghjkl', 1, 0, NULL, NULL, '2026-10-01 05:12:25', '2026-11-10 07:46:13', NULL, NULL, NULL, NULL, NULL, NULL),
-(149, 'Muraho! My Name Is Kagarara', 'kagarara', 'Reference Books', 'Physics', '9780132350884', 2, NULL, 's3', 'hope', 2025, 'IKINY', 43, 43, NULL, '/uploads/covers/1794231621007_59c2d38e-f773-4571-9153-f3d5539def58.png', '2026-11-09 13:40:20', '2026-11-09 13:41:47', 200000.00, NULL, NULL, NULL, NULL, 1);
+INSERT INTO `books` (`id`, `title`, `author`, `category`, `subject`, `isbn`, `language_id`, `section`, `grade_level`, `publisher`, `publish_year`, `shelf_location`, `total_copies`, `available_copies`, `description`, `cover_image`, `created_at`, `updated_at`, `price`, `currency_code`, `book_barcode`, `damaged_charge`, `severe_damaged_charge`, `lost_book_charge`, `shelf_location_id`, `owner_admin_id`) VALUES
+(152, 'CRIME AND PUNISHMENT', 'FYODOR DOSSTOEVSKY', 'FICTION', NULL, '9789354403798', 2, NULL, NULL, 'FINGERPRINT BOOKS', 2025, NULL, 3, 3, NULL, '/uploads/covers/1794394840381_e7bb264e-2dcc-4c95-96d5-f7897f16facf.jpg', '2026-11-11 11:00:40', '2026-11-12 08:25:28', 21000.00, 'RWF', NULL, NULL, NULL, NULL, NULL, 1);
 
 -- --------------------------------------------------------
 
@@ -1223,52 +1365,9 @@ CREATE TABLE `book_copies` (
 --
 
 INSERT INTO `book_copies` (`id`, `book_id`, `copy_code`, `barcode_payload`, `status`, `retired_reason`, `created_at`, `initial_condition`, `current_condition`, `initial_damage_description`, `initial_condition_date`) VALUES
-(221, 128, 'EBK008-D1', 'HH1|EBK008-D1|Biology S1|nesa|Digital||||', 'AVAILABLE', NULL, '2026-09-30 13:05:53', NULL, NULL, NULL, NULL),
-(224, 131, 'HHO5OIYZW55', 'HH1|HHO5OIYZW55|guide to dessection|nesa|Reference Books|Literature|S1||', 'AVAILABLE', NULL, '2026-09-30 13:47:42', NULL, NULL, NULL, NULL),
-(241, 136, 'HHO5OIYZW5S', 'HH1|HHO5OIYZW5S|cfghjkl;\'l|sdfghjkl;|Reference Books|Physics|S1|fghjkl', 'RETIRED', 'DECOMMISSIONED', '2026-10-01 05:12:25', NULL, NULL, NULL, NULL),
-(280, 149, 'HHRREFKAG076', 'HH1|HHRREFKAG076|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:40:42', 'GOOD', 'GOOD', NULL, '2026-11-09 13:40:42'),
-(281, 149, 'HHRREFKAG077', 'HH1|HHRREFKAG077|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:40:42', 'GOOD', 'GOOD', NULL, '2026-11-09 13:40:42'),
-(282, 149, 'HHRREFKAG078', 'HH1|HHRREFKAG078|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:40:42', 'GOOD', 'GOOD', NULL, '2026-11-09 13:40:42'),
-(283, 149, 'HHRREFKAG079', 'HH1|HHRREFKAG079|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(284, 149, 'HHRREFKAG080', 'HH1|HHRREFKAG080|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(285, 149, 'HHRREFKAG081', 'HH1|HHRREFKAG081|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(286, 149, 'HHRREFKAG082', 'HH1|HHRREFKAG082|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(287, 149, 'HHRREFKAG083', 'HH1|HHRREFKAG083|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(288, 149, 'HHRREFKAG084', 'HH1|HHRREFKAG084|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(289, 149, 'HHRREFKAG085', 'HH1|HHRREFKAG085|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(290, 149, 'HHRREFKAG086', 'HH1|HHRREFKAG086|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(291, 149, 'HHRREFKAG087', 'HH1|HHRREFKAG087|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(292, 149, 'HHRREFKAG088', 'HH1|HHRREFKAG088|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(293, 149, 'HHRREFKAG089', 'HH1|HHRREFKAG089|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(294, 149, 'HHRREFKAG090', 'HH1|HHRREFKAG090|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(295, 149, 'HHRREFKAG091', 'HH1|HHRREFKAG091|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(296, 149, 'HHRREFKAG092', 'HH1|HHRREFKAG092|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(297, 149, 'HHRREFKAG093', 'HH1|HHRREFKAG093|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(298, 149, 'HHRREFKAG094', 'HH1|HHRREFKAG094|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(299, 149, 'HHRREFKAG095', 'HH1|HHRREFKAG095|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(300, 149, 'HHRREFKAG096', 'HH1|HHRREFKAG096|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(301, 149, 'HHRREFKAG097', 'HH1|HHRREFKAG097|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(302, 149, 'HHRREFKAG098', 'HH1|HHRREFKAG098|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:34', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:34'),
-(303, 149, 'HHRREFKAG099', 'HH1|HHRREFKAG099|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(304, 149, 'HHRREFKAG100', 'HH1|HHRREFKAG100|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(305, 149, 'HHRREFKAG101', 'HH1|HHRREFKAG101|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(306, 149, 'HHRREFKAG102', 'HH1|HHRREFKAG102|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(307, 149, 'HHRREFKAG103', 'HH1|HHRREFKAG103|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(308, 149, 'HHRREFKAG104', 'HH1|HHRREFKAG104|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(309, 149, 'HHRREFKAG105', 'HH1|HHRREFKAG105|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(310, 149, 'HHRREFKAG106', 'HH1|HHRREFKAG106|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(311, 149, 'HHRREFKAG107', 'HH1|HHRREFKAG107|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(312, 149, 'HHRREFKAG108', 'HH1|HHRREFKAG108|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(313, 149, 'HHRREFKAG109', 'HH1|HHRREFKAG109|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(314, 149, 'HHRREFKAG110', 'HH1|HHRREFKAG110|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(315, 149, 'HHRREFKAG111', 'HH1|HHRREFKAG111|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(316, 149, 'HHRREFKAG112', 'HH1|HHRREFKAG112|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(317, 149, 'HHRREFKAG113', 'HH1|HHRREFKAG113|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(318, 149, 'HHRREFKAG114', 'HH1|HHRREFKAG114|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(319, 149, 'HHRREFKAG115', 'HH1|HHRREFKAG115|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(320, 149, 'HHRREFKAG116', 'HH1|HHRREFKAG116|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(321, 149, 'HHRREFKAG117', 'HH1|HHRREFKAG117|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47'),
-(322, 149, 'HHRREFKAG118', 'HH1|HHRREFKAG118|Muraho! My Name Is Kagarara|kagarara|Reference Books|Physics|s3|IKINY|2025', 'AVAILABLE', NULL, '2026-11-09 13:41:47', 'GOOD', 'GOOD', NULL, '2026-11-09 13:41:47');
+(326, 152, 'HHRFICDOS001', 'HH1|HHRFICDOS001|CRIME AND PUNISHMENT|FYODOR DOSSTOEVSKY|FICTION||||2025', 'AVAILABLE', NULL, '2026-11-11 11:02:52', 'GOOD', 'GOOD', NULL, '2026-11-11 11:02:52'),
+(327, 152, 'HHRFICDOS002', 'HH1|HHRFICDOS002|CRIME AND PUNISHMENT|FYODOR DOSSTOEVSKY|FICTION||||2025', 'AVAILABLE', NULL, '2026-11-11 11:02:52', 'GOOD', 'GOOD', NULL, '2026-11-11 11:02:52'),
+(328, 152, 'HHRFICDOS003', 'HH1|HHRFICDOS003|CRIME AND PUNISHMENT|FYODOR DOSSTOEVSKY|FICTION||||2025', 'AVAILABLE', NULL, '2026-11-11 11:02:52', 'GOOD', 'GOOD', NULL, '2026-11-11 11:02:52');
 
 -- --------------------------------------------------------
 
@@ -1292,19 +1391,6 @@ CREATE TABLE `borrowings` (
   `loan_days` int(11) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
---
--- Dumping data for table `borrowings`
---
-
-INSERT INTO `borrowings` (`id`, `user_id`, `copy_id`, `borrow_date`, `due_date`, `returned_date`, `status`, `created_at`, `condition_at_issue`, `condition_at_issue_date`, `educational_pathway_snapshot`, `educational_level_snapshot`, `loan_days`) VALUES
-(57, 31, 221, '2026-09-30 15:05:53', '2026-10-14 15:05:53', '2026-09-30 15:07:04', 'RETURNED', '2026-09-30 13:05:53', NULL, NULL, NULL, NULL, NULL),
-(61, 31, 221, '2026-09-30 15:34:48', '2026-10-14 15:34:48', '2026-09-30 15:35:50', 'RETURNED', '2026-09-30 13:34:48', NULL, NULL, NULL, NULL, NULL),
-(85, 30, 224, '2026-10-01 07:10:27', '2026-10-15 07:10:27', '2026-10-01 07:15:20', 'RETURNED', '2026-10-01 05:10:27', NULL, NULL, NULL, NULL, NULL),
-(86, 30, 241, '2026-10-01 07:13:24', '2026-10-15 07:13:24', NULL, 'REJECTED', '2026-10-01 05:13:24', NULL, NULL, NULL, NULL, NULL),
-(87, 30, 241, '2026-10-01 07:14:03', '2026-10-15 07:14:03', '2026-10-01 07:16:30', 'RETURNED', '2026-10-01 05:14:03', NULL, NULL, NULL, NULL, NULL),
-(100, 31, 241, '2026-10-01 08:40:36', '2026-10-15 08:40:36', '2026-10-01 08:43:44', 'RETURNED', '2026-10-01 06:40:36', NULL, NULL, NULL, NULL, NULL),
-(101, 31, 241, '2026-10-01 08:41:06', '2026-10-15 08:41:06', '2026-10-01 08:42:29', 'RETURNED', '2026-10-01 06:41:06', NULL, NULL, NULL, NULL, NULL);
-
 -- --------------------------------------------------------
 
 --
@@ -1325,10 +1411,16 @@ CREATE TABLE `categories` (
 --
 
 INSERT INTO `categories` (`id`, `name`, `code`, `description`, `created_at`, `updated_at`) VALUES
-(1, 'CCB', 'CCB', 'Classical Conversations Books', '2026-09-25 07:51:38', '2026-09-25 07:51:38'),
-(2, 'Nov Books', 'NOV', 'Novel books', '2026-09-25 07:51:38', '2026-09-25 07:51:38'),
+(1, 'CBC Texts', 'CBC', 'Classical Conversations Books', '2026-09-25 07:51:38', '2026-11-12 10:18:49'),
 (3, 'Reference Books', 'REF', 'Reference and dictionary books', '2026-09-25 07:51:38', '2026-09-25 07:51:38'),
-(4, 'Biblical Books', 'BIB', 'Biblical and spiritual books', '2026-09-25 07:51:38', '2026-09-25 07:51:38');
+(4, 'Devotional Books', 'DEV', 'Biblical and spiritual books', '2026-09-25 07:51:38', '2026-11-12 10:20:37'),
+(11, 'Fiction', 'FIC', '', '2026-11-11 10:51:50', '2026-11-12 10:19:02'),
+(12, 'Special Collection', 'SPC', NULL, '2026-11-12 10:19:43', '2026-11-12 10:19:43'),
+(13, 'Rwanda Collection', 'RWA', NULL, '2026-11-12 10:21:37', '2026-11-12 10:21:37'),
+(14, 'Games Collection', 'GAM', NULL, '2026-11-12 10:22:17', '2026-11-12 10:22:17'),
+(15, 'Periodicals Collection', 'PER', NULL, '2026-11-12 10:23:17', '2026-11-12 10:23:17'),
+(16, 'Revision Guides', 'REV', NULL, '2026-11-12 10:28:07', '2026-11-12 10:28:07'),
+(17, 'Lost and Found', 'L&F', NULL, '2026-11-12 10:35:10', '2026-11-12 10:35:10');
 
 -- --------------------------------------------------------
 
@@ -1347,55 +1439,6 @@ CREATE TABLE `copy_condition_history` (
   `changed_by` int(11) DEFAULT NULL,
   `changed_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `copy_condition_history`
---
-
-INSERT INTO `copy_condition_history` (`id`, `copy_id`, `previous_condition`, `condition`, `action`, `description`, `reason`, `changed_by`, `changed_at`) VALUES
-(7, 280, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:40:42'),
-(8, 281, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:40:42'),
-(9, 282, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:40:42'),
-(10, 283, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(11, 284, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(12, 285, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(13, 286, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(14, 287, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(15, 288, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(16, 289, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(17, 290, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(18, 291, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(19, 292, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(20, 293, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(21, 294, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(22, 295, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(23, 296, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(24, 297, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(25, 298, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(26, 299, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(27, 300, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(28, 301, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(29, 302, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:34'),
-(30, 303, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(31, 304, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(32, 305, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(33, 306, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(34, 307, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(35, 308, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(36, 309, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(37, 310, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(38, 311, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(39, 312, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(40, 313, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(41, 314, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(42, 315, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(43, 316, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(44, 317, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(45, 318, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(46, 319, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(47, 320, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(48, 321, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47'),
-(49, 322, NULL, 'GOOD', 'ASSESSMENT', NULL, NULL, 1, '2026-11-09 13:41:47');
 
 -- --------------------------------------------------------
 
@@ -1419,9 +1462,7 @@ CREATE TABLE `customer_cards` (
 --
 
 INSERT INTO `customer_cards` (`id`, `user_id`, `card_number`, `qr_code_url`, `qr_code_data`, `issued_at`, `expires_at`, `status`) VALUES
-(62, 1, 'HH-LIB0001-MUE7EZ7R', '/uploads/qrcards/LIB0001_1790174062792.png', 'LIB0001', '2026-09-23 14:34:22', NULL, 'ACTIVE'),
-(63, 30, 'HH-STU0001-MUE7EZAH', '/uploads/qrcards/STU0001_1790174062889.png', 'STU0001', '2026-09-23 14:34:22', NULL, 'ACTIVE'),
-(64, 31, 'HH-TCH0001-MUE7EZBS', '/uploads/qrcards/TCH0001_1790174062936.png', 'TCH0001', '2026-09-23 14:34:23', NULL, 'ACTIVE');
+(62, 1, 'HH-LIB0001-MUE7EZ7R', '/uploads/qrcards/LIB0001_1790174062792.png', 'LIB0001', '2026-09-23 14:34:22', NULL, 'ACTIVE');
 
 -- --------------------------------------------------------
 
@@ -1448,13 +1489,6 @@ CREATE TABLE `dear_book_club_memberships` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `dear_book_club_memberships`
---
-
-INSERT INTO `dear_book_club_memberships` (`id`, `student_user_id`, `category`, `status`, `joined_at`, `completed_at`, `transferred_at`, `destination_category`, `transfer_reason`, `notes`, `transferred_from_membership_id`, `created_by`, `updated_by`, `created_at`, `updated_at`) VALUES
-(1, 30, 'READING', 'ACTIVE', '2026-11-09', NULL, NULL, NULL, NULL, 'student', NULL, 1, 1, '2026-11-09 14:46:41', '2026-11-09 14:46:41');
 
 -- --------------------------------------------------------
 
@@ -1483,14 +1517,6 @@ CREATE TABLE `ebooks` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
---
--- Dumping data for table `ebooks`
---
-
-INSERT INTO `ebooks` (`id`, `title`, `author`, `subject`, `section`, `grade_level`, `publish_year`, `isbn`, `qr_code`, `file_path`, `file_size`, `format`, `is_protected`, `access_mode`, `cover_image`, `uploaded_by`, `status`, `created_at`) VALUES
-(8, 'Biology S1', 'nesa', 'Biology', 'CCB', 'S1', NULL, NULL, NULL, '1790580841645_24c9c744-302a-4770-beda-fcd1987bfcc2.pdf', 56987988, 'PDF', 1, 'READ_ONLY', '/uploads/covers/1794304218222_6a495b00-21cd-472a-9cfd-7440ac1ed092.png', 1, 'ACTIVE', '2026-09-28 07:34:02'),
-(9, 'Maths S1', 'nesa', 'Maths', 'CCB', 'S1', NULL, NULL, NULL, '1790699492196_f9ad9982-c041-439e-adca-08eb48b3de69.pdf', 3947131, 'PDF', 1, 'READ_ONLY', '/uploads/covers/1794304201393_3d6649e6-b44c-464b-b422-9ff5c78d33e1.png', 1, 'ACTIVE', '2026-09-29 16:31:32');
-
 -- --------------------------------------------------------
 
 --
@@ -1499,6 +1525,7 @@ INSERT INTO `ebooks` (`id`, `title`, `author`, `subject`, `section`, `grade_leve
 
 CREATE TABLE `educational_categories` (
   `id` int(11) NOT NULL,
+  `owner_admin_id` int(11) DEFAULT NULL,
   `name` varchar(100) NOT NULL,
   `pathway` enum('SECONDARY','VOCATIONAL') NOT NULL,
   `description` varchar(255) DEFAULT NULL,
@@ -1510,8 +1537,10 @@ CREATE TABLE `educational_categories` (
 -- Dumping data for table `educational_categories`
 --
 
-INSERT INTO `educational_categories` (`id`, `name`, `pathway`, `description`, `created_at`, `updated_at`) VALUES
-(1, 'secondary', 'SECONDARY', NULL, '2026-11-09 05:44:48', '2026-11-09 05:44:48');
+INSERT INTO `educational_categories` (`id`, `owner_admin_id`, `name`, `pathway`, `description`, `created_at`, `updated_at`) VALUES
+(3, 1, 'O\' Level', 'SECONDARY', NULL, '2026-11-12 09:02:46', '2026-11-12 09:02:46'),
+(4, 1, 'A\' Level', 'SECONDARY', NULL, '2026-11-12 09:12:56', '2026-11-12 09:12:56'),
+(5, 1, 'TVET', 'VOCATIONAL', NULL, '2026-11-12 09:28:35', '2026-11-12 09:28:35');
 
 -- --------------------------------------------------------
 
@@ -1530,6 +1559,16 @@ CREATE TABLE `email_delivery_logs` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+--
+-- Dumping data for table `email_delivery_logs`
+--
+
+INSERT INTO `email_delivery_logs` (`id`, `user_id`, `notification_id`, `recipient`, `subject`, `status`, `error`, `created_at`) VALUES
+(26, 30, 266, 'mugabo.patrick1312@hopehavenschool.org', 'Book returned', 'disabled', 'SMTP is not configured', '2026-11-13 06:41:46'),
+(27, 30, 267, 'mugabo.patrick1312@hopehavenschool.org', 'Book returned', 'disabled', 'SMTP is not configured', '2026-11-13 06:41:46'),
+(28, 1, 268, 'librarian@hopehavenschool.org', 'New message from Ezras MITWERI', 'disabled', 'SMTP is not configured', '2026-11-13 07:21:10'),
+(29, 30, 269, 'mugabo.patrick1312@hopehavenschool.org', 'Book returned', 'disabled', 'SMTP is not configured', '2026-11-17 13:21:37');
+
 -- --------------------------------------------------------
 
 --
@@ -1541,6 +1580,7 @@ CREATE TABLE `fines` (
   `user_id` int(11) NOT NULL,
   `borrowing_id` int(11) DEFAULT NULL,
   `amount` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `currency_code` char(3) NOT NULL DEFAULT 'RWF',
   `fine_type` varchar(20) NOT NULL DEFAULT 'OVERDUE',
   `days_overdue` int(11) DEFAULT 0,
   `status` varchar(20) NOT NULL DEFAULT 'UNPAID',
@@ -1569,7 +1609,7 @@ CREATE TABLE `languages` (
 --
 
 INSERT INTO `languages` (`id`, `name`, `code`, `description`, `is_active`, `created_at`, `updated_at`) VALUES
-(2, 'English', 'ENG', NULL, 1, '2026-11-09 09:57:10', '2026-11-09 09:57:10');
+(2, 'English', 'ENG', NULL, 1, '2026-11-09 09:57:10', '2026-11-18 09:20:55');
 
 -- --------------------------------------------------------
 
@@ -1588,16 +1628,6 @@ CREATE TABLE `messages` (
   `recipient_deleted` tinyint(1) NOT NULL DEFAULT 0,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `messages`
---
-
-INSERT INTO `messages` (`id`, `sender_id`, `recipient_id`, `subject`, `body`, `is_read`, `sender_deleted`, `recipient_deleted`, `created_at`) VALUES
-(1, 1, 31, 'Book ready for pickup', 'Hello Ezras, your requested book is ready for pickup at the library desk. Thank you!', 0, 0, 0, '2026-09-18 13:30:24'),
-(2, 1, 31, 'Message', 'hiii', 0, 0, 0, '2026-09-18 13:38:08'),
-(3, 1, 30, 'Message', 'amakuru yawe', 1, 0, 0, '2026-09-21 08:47:11'),
-(4, 30, 1, 'Re: Message', 'nimeza wowex bite', 1, 0, 0, '2026-09-21 08:47:36');
 
 -- --------------------------------------------------------
 
@@ -1619,28 +1649,6 @@ CREATE TABLE `notifications` (
   `dedupe_key` varchar(140) GENERATED ALWAYS AS (json_unquote(json_extract(`data`,'$.dedupe_key'))) STORED,
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `notifications`
---
-
-INSERT INTO `notifications` (`id`, `user_id`, `type`, `title`, `message`, `data`, `is_read`, `created_at`, `fine_id`, `is_bookmarked`, `updated_at`) VALUES
-(1, 31, 'BOOK_RETURNED', 'Book returned — fine applied', '\"English\" (BOOK034-C1) was returned. A fine of 10000 RWF has been applied.', '{\"borrowing_id\":46,\"book_title\":\"English\",\"copy_code\":\"BOOK034-C1\",\"fine\":10000}', 1, '2026-09-18 12:55:49', NULL, 0, '2026-11-09 05:38:16'),
-(2, 31, 'NEW_MESSAGE', 'New message from System Administrator', 'Book ready for pickup — Hello Ezras, your requested book is ready for pickup at the library desk. Thank you!', NULL, 1, '2026-09-18 13:30:24', NULL, 0, '2026-11-09 05:38:16'),
-(3, 31, 'NEW_MESSAGE', 'New message from System Administrator', 'hiii', NULL, 1, '2026-09-18 13:38:08', NULL, 0, '2026-11-09 05:38:16'),
-(4, 30, 'NEW_MESSAGE', 'New message from System Administrator', 'amakuru yawe', NULL, 1, '2026-09-21 08:47:11', NULL, 0, '2026-11-09 05:38:16'),
-(5, 1, 'NEW_MESSAGE', 'New message from mugabo patrick', 'nimeza wowex bite', NULL, 1, '2026-09-21 08:47:36', NULL, 0, '2026-11-09 05:38:16'),
-(6, 30, 'BORROW_CONFIRMED', 'E-book available to read', '\"Biology\" (EBK008-D1) has been issued to you. You can read it online in My E-Books now.', '{\"borrowing_id\":49,\"title\":\"Biology\",\"copy_code\":\"EBK008-D1\",\"due_date\":\"2026-10-08T05:50:04.051Z\",\"digital\":true}', 1, '2026-09-24 05:50:04', NULL, 0, '2026-11-09 05:38:16'),
-(7, 30, 'BORROW_CONFIRMED', 'E-book available to read', '\"History\" (EBK010-D1) has been issued to you. You can read it online in My E-Books now.', '{\"borrowing_id\":50,\"title\":\"History\",\"copy_code\":\"EBK010-D1\",\"due_date\":\"2026-10-08T05:50:17.102Z\",\"digital\":true}', 1, '2026-09-24 05:50:17', NULL, 0, '2026-11-09 05:38:16'),
-(8, 1, 'BOOK_RETURNED', 'Book returned', '\"Kinyarwanda\" (BOOK033-C1) was returned to the library successfully.', '{\"borrowing_id\":47,\"book_title\":\"Kinyarwanda\",\"copy_code\":\"BOOK033-C1\",\"fine\":0}', 1, '2026-09-24 08:26:24', NULL, 0, '2026-11-09 05:38:16'),
-(9, 1, 'NEW_MESSAGE', 'New message from Testy Member', 'hii', NULL, 1, '2026-09-24 09:05:56', NULL, 0, '2026-11-09 05:38:16'),
-(105, 31, 'BORROW_CONFIRMED', 'E-book available to read', '\"Biology S1\" (EBK008-D1) has been issued to you. You can read it online in My E-Books now.', '{\"borrowing_id\":57,\"title\":\"Biology S1\",\"copy_code\":\"EBK008-D1\",\"due_date\":\"2026-10-14T13:05:53.636Z\",\"digital\":true}', 1, '2026-09-30 13:05:53', NULL, 0, '2026-11-09 05:38:16'),
-(112, 31, 'BORROW_CONFIRMED', 'E-book available to read', '\"Biology S1\" (EBK008-D1) has been issued to you. You can read it online in My E-Books now.', '{\"borrowing_id\":61,\"title\":\"Biology S1\",\"copy_code\":\"EBK008-D1\",\"due_date\":\"2026-10-14T13:34:48.384Z\",\"digital\":true}', 1, '2026-09-30 13:34:48', NULL, 0, '2026-11-09 05:38:16'),
-(167, 30, 'BORROW_CONFIRMED', 'Book issued by librarian', '\"cfghjkl;\'l\" (HHO5OIYZW5S) has been issued to you by the librarian. Please pick it up and return it by 10/15/2026.', '{\"borrowing_id\":87,\"title\":\"cfghjkl;\'l\",\"copy_code\":\"HHO5OIYZW5S\",\"due_date\":\"2026-10-15T05:14:03.418Z\",\"digital\":false}', 1, '2026-10-01 05:14:03', NULL, 0, '2026-11-09 05:38:16'),
-(169, 30, 'BOOK_RETURNED', 'Book returned', '\"cfghjkl;\'l\" (HHO5OIYZW5S) was returned to the library successfully.', '{\"borrowing_id\":87,\"book_title\":\"cfghjkl;\'l\",\"copy_code\":\"HHO5OIYZW5S\",\"fine\":0}', 1, '2026-10-01 05:16:30', NULL, 0, '2026-11-09 05:38:16'),
-(191, 31, 'BORROW_CONFIRMED', 'Book issued by librarian', '\"cfghjkl;\'l\" (HHO5OIYZW5S) has been issued to you by the librarian. Please pick it up and return it by 10/15/2026.', '{\"borrowing_id\":101,\"title\":\"cfghjkl;\'l\",\"copy_code\":\"HHO5OIYZW5S\",\"due_date\":\"2026-10-15T06:41:06.793Z\",\"digital\":false}', 1, '2026-10-01 06:41:06', NULL, 0, '2026-11-09 05:38:16'),
-(192, 31, 'BOOK_RETURNED', 'Book returned', '\"cfghjkl;\'l\" (HHO5OIYZW5S) was returned to the library successfully.', '{\"borrowing_id\":101,\"book_title\":\"cfghjkl;\'l\",\"copy_code\":\"HHO5OIYZW5S\",\"fine\":0}', 1, '2026-10-01 06:42:29', NULL, 0, '2026-11-09 05:38:16'),
-(194, 31, 'BOOK_RETURNED', 'Book returned', '\"cfghjkl;\'l\" (HHO5OIYZW5S) was returned to the library successfully.', '{\"borrowing_id\":100,\"book_title\":\"cfghjkl;\'l\",\"copy_code\":\"HHO5OIYZW5S\",\"fine\":0}', 1, '2026-10-01 06:43:44', NULL, 0, '2026-11-09 05:38:16');
 
 -- --------------------------------------------------------
 
@@ -1676,15 +1684,6 @@ CREATE TABLE `retired_books` (
   `retired_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
---
--- Dumping data for table `retired_books`
---
-
-INSERT INTO `retired_books` (`id`, `book_id`, `copy_id`, `reason`, `retired_by`, `notes`, `retired_at`) VALUES
-(5, NULL, NULL, 'DECOMMISSIONED', NULL, 'scanner test cleanup', '2026-09-29 12:54:55'),
-(6, NULL, NULL, 'DECOMMISSIONED', NULL, 'scanner test cleanup', '2026-09-29 12:54:55'),
-(11, 136, 241, 'DECOMMISSIONED', 1, NULL, '2026-11-10 07:46:13');
-
 -- --------------------------------------------------------
 
 --
@@ -1708,18 +1707,6 @@ CREATE TABLE `returns` (
   `new_damage_date` timestamp NULL DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
---
--- Dumping data for table `returns`
---
-
-INSERT INTO `returns` (`id`, `borrowing_id`, `user_id`, `book_id`, `copy_id`, `return_date`, `days_overdue`, `fine_amount`, `item_condition`, `condition_note`, `handled_by`, `condition_at_return`, `new_damage_description`, `new_damage_date`) VALUES
-(44, 57, 31, 128, 221, '2026-09-30 15:07:04', 0, 0.00, NULL, 'Self-service return', 31, NULL, NULL, NULL),
-(47, 61, 31, 128, 221, '2026-09-30 15:35:50', 0, 0.00, NULL, 'Self-service return', 31, NULL, NULL, NULL),
-(63, 85, 30, 131, 224, '2026-10-01 07:15:20', 0, 0.00, NULL, 'Self-service return', 30, NULL, NULL, NULL),
-(64, 87, 30, 136, 241, '2026-10-01 07:16:30', 0, 0.00, NULL, NULL, 1, NULL, NULL, NULL),
-(75, 101, 31, 136, 241, '2026-10-01 08:42:29', 0, 0.00, NULL, NULL, 1, NULL, NULL, NULL),
-(76, 100, 31, 136, 241, '2026-10-01 08:43:44', 0, 0.00, NULL, NULL, 1, NULL, NULL, NULL);
-
 -- --------------------------------------------------------
 
 --
@@ -1730,18 +1717,21 @@ CREATE TABLE `roles` (
   `id` int(11) NOT NULL,
   `name` varchar(50) NOT NULL,
   `description` varchar(255) DEFAULT NULL,
-  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `is_admin` tinyint(1) NOT NULL DEFAULT 0,
+  `responsibility` varchar(30) NOT NULL DEFAULT 'NONE'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 --
 -- Dumping data for table `roles`
 --
 
-INSERT INTO `roles` (`id`, `name`, `description`, `created_at`) VALUES
-(1, 'LIBRARIAN', 'System administrator', '2026-09-09 05:10:28'),
-(2, 'STUDENT', 'Student borrower', '2026-09-09 05:10:28'),
-(3, 'TEACHER', 'Teacher borrower', '2026-09-09 05:10:28'),
-(4, 'GUEST', 'Temporary guest borrower', '2026-09-09 05:10:28');
+INSERT INTO `roles` (`id`, `name`, `description`, `created_at`, `is_admin`, `responsibility`) VALUES
+(1, 'LIBRARIAN', 'System administrator', '2026-09-09 05:10:28', 1, 'ALL'),
+(2, 'STUDENT', 'Student borrower', '2026-09-09 05:10:28', 0, 'NONE'),
+(8, 'SUPER_ADMIN', 'Unrestricted system administrator', '2026-11-13 10:59:03', 1, 'ALL'),
+(9, 'SECONDARY_ADMIN', 'Secondary education administrator', '2026-11-13 10:59:03', 1, 'SECONDARY'),
+(10, 'TVET_ADMIN', 'Technical and vocational education administrator', '2026-11-13 10:59:03', 1, 'TVET');
 
 -- --------------------------------------------------------
 
@@ -1751,6 +1741,7 @@ INSERT INTO `roles` (`id`, `name`, `description`, `created_at`) VALUES
 
 CREATE TABLE `secondary_classes` (
   `id` int(11) NOT NULL,
+  `owner_admin_id` int(11) DEFAULT NULL,
   `educational_category_id` int(11) NOT NULL,
   `name` varchar(100) NOT NULL,
   `description` varchar(255) DEFAULT NULL,
@@ -1762,10 +1753,34 @@ CREATE TABLE `secondary_classes` (
 -- Dumping data for table `secondary_classes`
 --
 
-INSERT INTO `secondary_classes` (`id`, `educational_category_id`, `name`, `description`, `created_at`, `updated_at`) VALUES
-(1, 1, 'S1', NULL, '2026-11-09 05:45:11', '2026-11-09 05:45:11'),
-(2, 1, 's2', NULL, '2026-11-09 12:35:38', '2026-11-09 12:35:38'),
-(3, 1, 's3', NULL, '2026-11-09 12:37:01', '2026-11-09 12:37:01');
+INSERT INTO `secondary_classes` (`id`, `owner_admin_id`, `educational_category_id`, `name`, `description`, `created_at`, `updated_at`) VALUES
+(5, 1, 3, 'S1 ELIJAH', NULL, '2026-11-12 09:03:28', '2026-11-12 09:03:28'),
+(6, 1, 3, 'S1 FRED', NULL, '2026-11-12 09:03:54', '2026-11-12 09:03:54'),
+(7, 1, 3, 'S1 JEAN', NULL, '2026-11-12 09:04:17', '2026-11-12 09:04:17'),
+(8, 1, 3, 'S1 JAMES', NULL, '2026-11-12 09:04:47', '2026-11-12 09:04:47'),
+(9, 1, 3, 'S2 DANIEL', NULL, '2026-11-12 09:07:04', '2026-11-12 09:07:04'),
+(10, 1, 3, 'S2 FAUSTIN', NULL, '2026-11-12 09:07:26', '2026-11-12 09:07:26'),
+(11, 1, 3, 'S2 GHISLAI', NULL, '2026-11-12 09:07:48', '2026-11-12 09:07:48'),
+(12, 1, 3, 'S2 SUSAN', NULL, '2026-11-12 09:08:43', '2026-11-12 09:08:43'),
+(13, 1, 3, 'S3 EVARIST', NULL, '2026-11-12 09:10:05', '2026-11-12 09:10:05'),
+(14, 1, 3, 'S3 LIZ', NULL, '2026-11-12 09:10:23', '2026-11-12 09:10:23'),
+(15, 1, 3, 'S3 SAFARI', NULL, '2026-11-12 09:10:42', '2026-11-12 09:10:42'),
+(16, 1, 3, 'S3 SAMUEL', NULL, '2026-11-12 09:11:05', '2026-11-12 09:11:05'),
+(17, 1, 4, 'S4 MS I', NULL, '2026-11-12 09:32:21', '2026-11-12 09:32:21'),
+(18, 1, 4, 'S4 MS II', NULL, '2026-11-12 09:32:38', '2026-11-12 09:32:38'),
+(19, 1, 4, 'S5 MSI_214', NULL, '2026-11-12 09:33:33', '2026-11-12 09:33:33'),
+(20, 1, 4, 'S5 MSI_215', NULL, '2026-11-12 09:33:53', '2026-11-12 09:33:53'),
+(21, 1, 4, 'S5 MSII_30', NULL, '2026-11-12 09:35:09', '2026-11-12 09:35:09'),
+(37, 1, 4, 'S5 MSII_308', NULL, '2026-11-12 09:49:26', '2026-11-12 09:57:39'),
+(40, 1, 4, 'S4 ARH', NULL, '2026-11-12 09:55:00', '2026-11-12 09:55:00'),
+(41, 1, 4, 'S5 ARH', NULL, '2026-11-12 09:55:23', '2026-11-12 09:55:23'),
+(42, 1, 4, 'S6 HGL', NULL, '2026-11-12 09:55:40', '2026-11-12 09:55:40'),
+(43, 1, 4, 'S6 MCB', NULL, '2026-11-12 09:55:58', '2026-11-12 09:55:58'),
+(44, 1, 4, 'S6 MCE', NULL, '2026-11-12 09:56:11', '2026-11-12 09:56:11'),
+(45, 1, 4, 'S6 MPC', NULL, '2026-11-12 09:56:28', '2026-11-12 09:56:28'),
+(46, 1, 4, 'S6 MPG', NULL, '2026-11-12 09:56:45', '2026-11-12 09:56:45'),
+(47, 1, 4, 'S6 PCB', NULL, '2026-11-12 09:56:59', '2026-11-12 09:56:59'),
+(48, 1, 4, 'S4 ANP', NULL, '2026-11-12 09:58:18', '2026-11-12 09:58:18');
 
 -- --------------------------------------------------------
 
@@ -1807,13 +1822,6 @@ CREATE TABLE `student_educational_assignment` (
   `assigned_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `student_educational_assignment`
---
-
-INSERT INTO `student_educational_assignment` (`id`, `user_id`, `educational_category_id`, `secondary_class_id`, `academic_combination_id`, `vocational_level_id`, `vocational_program_id`, `assigned_at`, `updated_at`) VALUES
-(1, 30, 1, 3, NULL, NULL, NULL, '2026-11-09 12:35:59', '2026-11-09 12:37:29');
 
 -- --------------------------------------------------------
 
@@ -2025,12 +2033,17 @@ CREATE TABLE `users` (
   `class_name` varchar(50) DEFAULT NULL,
   `profile_image` varchar(255) DEFAULT NULL,
   `password` varchar(255) NOT NULL,
-  `role` enum('LIBRARIAN','STUDENT','TEACHER','GUEST') NOT NULL DEFAULT 'STUDENT',
+  `role` varchar(50) NOT NULL DEFAULT 'STUDENT',
   `role_id` int(11) NOT NULL,
+  `role_title` varchar(100) DEFAULT NULL,
+  `educational_responsibility` varchar(255) DEFAULT NULL,
+  `owner_admin_id` int(11) DEFAULT NULL,
   `customer_id` varchar(20) NOT NULL,
   `physical_card_no` varchar(30) DEFAULT NULL,
   `status` varchar(20) NOT NULL DEFAULT 'ACTIVE',
+  `session_version` int(10) UNSIGNED NOT NULL DEFAULT 0,
   `must_change_password` tinyint(1) NOT NULL DEFAULT 0,
+  `temporary_password_expires_at` datetime DEFAULT NULL,
   `blocked_reason` varchar(255) DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
@@ -2045,10 +2058,10 @@ CREATE TABLE `users` (
 -- Dumping data for table `users`
 --
 
-INSERT INTO `users` (`id`, `first_name`, `last_name`, `email`, `phone`, `class_name`, `profile_image`, `password`, `role`, `role_id`, `customer_id`, `physical_card_no`, `status`, `must_change_password`, `blocked_reason`, `created_at`, `updated_at`, `educational_category_id`, `secondary_class_id`, `academic_combination_id`, `vocational_level_id`, `vocational_program_id`) VALUES
-(1, 'System', 'Administrator', 'librarian@hopehavenschool.org', '0788000000', '', '/uploads/profiles/profile_1_1794217519925.png', '$2a$12$2rN7ozxacx1rIu5HtdghxedF4gLKNs2g8jrglVc.SWWVkYUFINB1W', 'LIBRARIAN', 1, 'LIB0001', '10292358', 'ACTIVE', 0, NULL, '2026-09-09 08:23:20', '2026-11-09 11:14:44', NULL, NULL, NULL, NULL, NULL),
-(30, 'mugabo', 'patrick', 'mugabo.patrick1312@hopehavenschool.org', '0788888888', 's3', '/uploads/profiles/profile_30_1790773122108.png', '$2a$10$Y4JCVQQ82GRxD9E6h6qmw.SeFjOd7jzneTO7Pc8b5sI2s1XFI9OkC', 'STUDENT', 2, 'STU0001', '', 'ACTIVE', 0, NULL, '2026-09-17 09:16:13', '2026-11-10 06:56:37', 1, 3, NULL, NULL, NULL),
-(31, 'Ezras', 'MITWERI', 'ezras.mitweri1312@hopehavenschool.org', '0799999999', '', '/uploads/profiles/profile_31_1794217553533.png', '$2a$10$GsIG8sfrcLg3V19QZuh26eJ3r8nmrt4BGBAidntEoas4HyVV54OhG', 'TEACHER', 3, 'TCH0001', '', 'ACTIVE', 0, NULL, '2026-09-17 09:18:42', '2026-11-10 06:56:37', NULL, NULL, NULL, NULL, NULL);
+INSERT INTO `users` (`id`, `first_name`, `last_name`, `email`, `phone`, `class_name`, `profile_image`, `password`, `role`, `role_id`, `role_title`, `educational_responsibility`, `owner_admin_id`, `customer_id`, `physical_card_no`, `status`, `session_version`, `must_change_password`, `temporary_password_expires_at`, `blocked_reason`, `created_at`, `updated_at`, `educational_category_id`, `secondary_class_id`, `academic_combination_id`, `vocational_level_id`, `vocational_program_id`) VALUES
+(1, 'System', 'Administrator', 'librarian@hopehavenschool.org', '0788000000', '', '/uploads/profiles/profile_1_1794217519925.png', '$2a$10$pXB8.LhlDo4is6hYum/FsOqm4n3r564GQKZt5YboIq5ldVINbG0ke', 'SUPER_ADMIN', 8, NULL, NULL, NULL, 'LIB0001', '10292358', 'ACTIVE', 3, 0, NULL, NULL, '2026-09-09 08:23:20', '2026-11-18 08:16:37', NULL, NULL, NULL, NULL, NULL),
+(193, 'Deleted', 'Administrator', 'deleted-admin-193@deleted.invalid', NULL, NULL, NULL, '$2a$12$wDSI7GCeN./SH7UI5HW4Gu7JMPU7n/OBmJzTmlAGsF762678tYFDS', 'SECONDARY_ADMIN', 9, NULL, NULL, NULL, 'ADM0001', NULL, 'DELETED', 1, 1, NULL, NULL, '2026-11-13 13:56:07', '2026-11-16 06:08:54', NULL, NULL, NULL, NULL, NULL),
+(201, 'mugisha', 'mugabo', 'mugabo@hopehavenschool.org', NULL, NULL, '/uploads/profiles/profile_201_1794833781451.jpg', '$2a$10$88u204zNSd2nXUd3.10kS.cKN0/zV7BUKO2nG1FLk7NQ./xM6j3uO', 'SECONDARY_ADMIN', 9, 'primary librarian', 'management of library', NULL, 'ADM0002', NULL, 'ACTIVE', 16, 0, NULL, NULL, '2026-11-16 07:34:17', '2026-11-18 09:19:12', NULL, NULL, NULL, NULL, NULL);
 
 --
 -- Triggers `users`
@@ -2095,7 +2108,7 @@ CREATE TABLE `user_sidebar_preferences` (
 --
 
 INSERT INTO `user_sidebar_preferences` (`user_id`, `sidebar_links`, `updated_at`) VALUES
-(1, '[]', '2026-11-10 09:51:38');
+(1, '[\"borrowings\",\"borrow\",\"books\",\"users\",\"education\",\"dear-book-club\",\"retired-books\",\"qr-cards\",\"categories\",\"ebooks\",\"notifications\",\"fines\"]', '2026-11-17 13:30:43');
 
 -- --------------------------------------------------------
 
@@ -2105,12 +2118,20 @@ INSERT INTO `user_sidebar_preferences` (`user_id`, `sidebar_links`, `updated_at`
 
 CREATE TABLE `vocational_levels` (
   `id` int(11) NOT NULL,
+  `owner_admin_id` int(11) DEFAULT NULL,
   `educational_category_id` int(11) NOT NULL,
   `name` varchar(20) NOT NULL,
   `description` varchar(255) DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Dumping data for table `vocational_levels`
+--
+
+INSERT INTO `vocational_levels` (`id`, `owner_admin_id`, `educational_category_id`, `name`, `description`, `created_at`, `updated_at`) VALUES
+(1, 1, 5, 'L3 SOD', NULL, '2026-11-12 09:29:36', '2026-11-12 09:29:36');
 
 -- --------------------------------------------------------
 
@@ -2120,6 +2141,7 @@ CREATE TABLE `vocational_levels` (
 
 CREATE TABLE `vocational_programs` (
   `id` int(11) NOT NULL,
+  `owner_admin_id` int(11) DEFAULT NULL,
   `vocational_level_id` int(11) NOT NULL,
   `name` varchar(100) NOT NULL,
   `code` varchar(20) DEFAULT NULL,
@@ -2127,6 +2149,13 @@ CREATE TABLE `vocational_programs` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Dumping data for table `vocational_programs`
+--
+
+INSERT INTO `vocational_programs` (`id`, `owner_admin_id`, `vocational_level_id`, `name`, `code`, `description`, `created_at`, `updated_at`) VALUES
+(1, 1, 1, 'SOD', NULL, NULL, '2026-11-12 09:47:40', '2026-11-12 09:47:40');
 
 --
 -- Indexes for dumped tables
@@ -2138,7 +2167,8 @@ CREATE TABLE `vocational_programs` (
 ALTER TABLE `academic_combinations`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_class_combination` (`secondary_class_id`,`name`),
-  ADD KEY `idx_academic_combinations_class` (`secondary_class_id`);
+  ADD KEY `idx_academic_combinations_class` (`secondary_class_id`),
+  ADD KEY `idx_academic_combinations_owner` (`owner_admin_id`);
 
 --
 -- Indexes for table `account_requests`
@@ -2147,6 +2177,22 @@ ALTER TABLE `account_requests`
   ADD PRIMARY KEY (`id`),
   ADD KEY `idx_account_requests_status` (`status`),
   ADD KEY `idx_account_requests_email` (`email`);
+
+--
+-- Indexes for table `admin_password_tokens`
+--
+ALTER TABLE `admin_password_tokens`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `token_hash` (`token_hash`),
+  ADD KEY `idx_admin_password_tokens_user` (`user_id`),
+  ADD KEY `fk_admin_password_tokens_creator` (`created_by`);
+
+--
+-- Indexes for table `admin_permissions`
+--
+ALTER TABLE `admin_permissions`
+  ADD PRIMARY KEY (`user_id`,`permission_key`),
+  ADD KEY `fk_admin_permissions_grantor` (`granted_by`);
 
 --
 -- Indexes for table `audit_logs`
@@ -2182,7 +2228,8 @@ ALTER TABLE `books`
   ADD KEY `idx_books_title` (`title`),
   ADD KEY `idx_books_category` (`category`),
   ADD KEY `idx_books_subject` (`subject`),
-  ADD KEY `idx_books_shelf_location_id` (`shelf_location_id`);
+  ADD KEY `idx_books_shelf_location_id` (`shelf_location_id`),
+  ADD KEY `idx_books_owner_created` (`owner_admin_id`,`created_at`);
 
 --
 -- Indexes for table `book_copies`
@@ -2258,7 +2305,8 @@ ALTER TABLE `ebooks`
 --
 ALTER TABLE `educational_categories`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `uq_educational_categories_name` (`name`);
+  ADD UNIQUE KEY `uq_educational_categories_owner_name` (`owner_admin_id`,`name`),
+  ADD KEY `idx_educational_categories_owner` (`owner_admin_id`);
 
 --
 -- Indexes for table `email_delivery_logs`
@@ -2347,9 +2395,9 @@ ALTER TABLE `roles`
 --
 ALTER TABLE `secondary_classes`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `uq_secondary_classes_name` (`name`),
   ADD UNIQUE KEY `uq_edu_cat_class` (`educational_category_id`,`name`),
-  ADD KEY `idx_secondary_classes_category` (`educational_category_id`);
+  ADD KEY `idx_secondary_classes_category` (`educational_category_id`),
+  ADD KEY `idx_secondary_classes_owner` (`owner_admin_id`);
 
 --
 -- Indexes for table `shelf_locations`
@@ -2393,7 +2441,8 @@ ALTER TABLE `users`
   ADD KEY `idx_users_secondary_class` (`secondary_class_id`),
   ADD KEY `idx_users_academic_combination` (`academic_combination_id`),
   ADD KEY `idx_users_vocational_level` (`vocational_level_id`),
-  ADD KEY `idx_users_vocational_program` (`vocational_program_id`);
+  ADD KEY `idx_users_vocational_program` (`vocational_program_id`),
+  ADD KEY `idx_users_owner_admin` (`owner_admin_id`);
 
 --
 -- Indexes for table `user_sidebar_preferences`
@@ -2406,9 +2455,9 @@ ALTER TABLE `user_sidebar_preferences`
 --
 ALTER TABLE `vocational_levels`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `uq_vocational_levels_name` (`name`),
   ADD UNIQUE KEY `uq_edu_cat_level` (`educational_category_id`,`name`),
-  ADD KEY `idx_vocational_levels_category` (`educational_category_id`);
+  ADD KEY `idx_vocational_levels_category` (`educational_category_id`),
+  ADD KEY `idx_vocational_levels_owner` (`owner_admin_id`);
 
 --
 -- Indexes for table `vocational_programs`
@@ -2416,7 +2465,8 @@ ALTER TABLE `vocational_levels`
 ALTER TABLE `vocational_programs`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_level_program` (`vocational_level_id`,`name`),
-  ADD KEY `idx_vocational_programs_level` (`vocational_level_id`);
+  ADD KEY `idx_vocational_programs_level` (`vocational_level_id`),
+  ADD KEY `idx_vocational_programs_owner` (`owner_admin_id`);
 
 --
 -- AUTO_INCREMENT for dumped tables
@@ -2426,7 +2476,7 @@ ALTER TABLE `vocational_programs`
 -- AUTO_INCREMENT for table `academic_combinations`
 --
 ALTER TABLE `academic_combinations`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=6;
 
 --
 -- AUTO_INCREMENT for table `account_requests`
@@ -2435,10 +2485,16 @@ ALTER TABLE `account_requests`
   MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=8;
 
 --
+-- AUTO_INCREMENT for table `admin_password_tokens`
+--
+ALTER TABLE `admin_password_tokens`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=11;
+
+--
 -- AUTO_INCREMENT for table `audit_logs`
 --
 ALTER TABLE `audit_logs`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1554;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1784;
 
 --
 -- AUTO_INCREMENT for table `bookmarks`
@@ -2450,43 +2506,43 @@ ALTER TABLE `bookmarks`
 -- AUTO_INCREMENT for table `books`
 --
 ALTER TABLE `books`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=150;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=153;
 
 --
 -- AUTO_INCREMENT for table `book_copies`
 --
 ALTER TABLE `book_copies`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=323;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=329;
 
 --
 -- AUTO_INCREMENT for table `borrowings`
 --
 ALTER TABLE `borrowings`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=125;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=139;
 
 --
 -- AUTO_INCREMENT for table `categories`
 --
 ALTER TABLE `categories`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=11;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=18;
 
 --
 -- AUTO_INCREMENT for table `copy_condition_history`
 --
 ALTER TABLE `copy_condition_history`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=50;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=69;
 
 --
 -- AUTO_INCREMENT for table `customer_cards`
 --
 ALTER TABLE `customer_cards`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=76;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=77;
 
 --
 -- AUTO_INCREMENT for table `dear_book_club_memberships`
 --
 ALTER TABLE `dear_book_club_memberships`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
 
 --
 -- AUTO_INCREMENT for table `ebooks`
@@ -2498,13 +2554,13 @@ ALTER TABLE `ebooks`
 -- AUTO_INCREMENT for table `educational_categories`
 --
 ALTER TABLE `educational_categories`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=6;
 
 --
 -- AUTO_INCREMENT for table `email_delivery_logs`
 --
 ALTER TABLE `email_delivery_logs`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=30;
 
 --
 -- AUTO_INCREMENT for table `fines`
@@ -2522,13 +2578,13 @@ ALTER TABLE `languages`
 -- AUTO_INCREMENT for table `messages`
 --
 ALTER TABLE `messages`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=7;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=11;
 
 --
 -- AUTO_INCREMENT for table `notifications`
 --
 ALTER TABLE `notifications`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=241;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=270;
 
 --
 -- AUTO_INCREMENT for table `payments`
@@ -2546,7 +2602,7 @@ ALTER TABLE `retired_books`
 -- AUTO_INCREMENT for table `returns`
 --
 ALTER TABLE `returns`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=91;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=105;
 
 --
 -- AUTO_INCREMENT for table `roles`
@@ -2558,7 +2614,7 @@ ALTER TABLE `roles`
 -- AUTO_INCREMENT for table `secondary_classes`
 --
 ALTER TABLE `secondary_classes`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=50;
 
 --
 -- AUTO_INCREMENT for table `shelf_locations`
@@ -2570,7 +2626,7 @@ ALTER TABLE `shelf_locations`
 -- AUTO_INCREMENT for table `student_educational_assignment`
 --
 ALTER TABLE `student_educational_assignment`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=6;
 
 --
 -- AUTO_INCREMENT for table `subjects`
@@ -2582,19 +2638,19 @@ ALTER TABLE `subjects`
 -- AUTO_INCREMENT for table `users`
 --
 ALTER TABLE `users`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=192;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=211;
 
 --
 -- AUTO_INCREMENT for table `vocational_levels`
 --
 ALTER TABLE `vocational_levels`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT for table `vocational_programs`
 --
 ALTER TABLE `vocational_programs`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- Constraints for dumped tables
@@ -2604,7 +2660,22 @@ ALTER TABLE `vocational_programs`
 -- Constraints for table `academic_combinations`
 --
 ALTER TABLE `academic_combinations`
-  ADD CONSTRAINT `fk_academic_combinations_class` FOREIGN KEY (`secondary_class_id`) REFERENCES `secondary_classes` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+  ADD CONSTRAINT `fk_academic_combinations_class` FOREIGN KEY (`secondary_class_id`) REFERENCES `secondary_classes` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_academic_combinations_owner` FOREIGN KEY (`owner_admin_id`) REFERENCES `users` (`id`) ON DELETE SET NULL;
+
+--
+-- Constraints for table `admin_password_tokens`
+--
+ALTER TABLE `admin_password_tokens`
+  ADD CONSTRAINT `fk_admin_password_tokens_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  ADD CONSTRAINT `fk_admin_password_tokens_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE;
+
+--
+-- Constraints for table `admin_permissions`
+--
+ALTER TABLE `admin_permissions`
+  ADD CONSTRAINT `fk_admin_permissions_grantor` FOREIGN KEY (`granted_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  ADD CONSTRAINT `fk_admin_permissions_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `audit_logs`
@@ -2624,6 +2695,7 @@ ALTER TABLE `bookmarks`
 --
 ALTER TABLE `books`
   ADD CONSTRAINT `fk_books_language` FOREIGN KEY (`language_id`) REFERENCES `languages` (`id`) ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_books_owner_admin` FOREIGN KEY (`owner_admin_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
   ADD CONSTRAINT `fk_books_shelf_location` FOREIGN KEY (`shelf_location_id`) REFERENCES `shelf_locations` (`id`) ON UPDATE CASCADE;
 
 --
@@ -2666,6 +2738,12 @@ ALTER TABLE `dear_book_club_memberships`
 --
 ALTER TABLE `ebooks`
   ADD CONSTRAINT `fk_ebooks_uploaded_by` FOREIGN KEY (`uploaded_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+--
+-- Constraints for table `educational_categories`
+--
+ALTER TABLE `educational_categories`
+  ADD CONSTRAINT `fk_educational_categories_owner` FOREIGN KEY (`owner_admin_id`) REFERENCES `users` (`id`) ON DELETE SET NULL;
 
 --
 -- Constraints for table `fines`
@@ -2716,7 +2794,8 @@ ALTER TABLE `returns`
 -- Constraints for table `secondary_classes`
 --
 ALTER TABLE `secondary_classes`
-  ADD CONSTRAINT `fk_secondary_classes_category` FOREIGN KEY (`educational_category_id`) REFERENCES `educational_categories` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+  ADD CONSTRAINT `fk_secondary_classes_category` FOREIGN KEY (`educational_category_id`) REFERENCES `educational_categories` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_secondary_classes_owner` FOREIGN KEY (`owner_admin_id`) REFERENCES `users` (`id`) ON DELETE SET NULL;
 
 --
 -- Constraints for table `student_educational_assignment`
@@ -2741,6 +2820,7 @@ ALTER TABLE `subjects`
 ALTER TABLE `users`
   ADD CONSTRAINT `fk_users_acad_combo` FOREIGN KEY (`academic_combination_id`) REFERENCES `academic_combinations` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
   ADD CONSTRAINT `fk_users_edu_cat` FOREIGN KEY (`educational_category_id`) REFERENCES `educational_categories` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_users_owner_admin` FOREIGN KEY (`owner_admin_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
   ADD CONSTRAINT `fk_users_role_id` FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`),
   ADD CONSTRAINT `fk_users_sec_class` FOREIGN KEY (`secondary_class_id`) REFERENCES `secondary_classes` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
   ADD CONSTRAINT `fk_users_voc_level` FOREIGN KEY (`vocational_level_id`) REFERENCES `vocational_levels` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
@@ -2756,13 +2836,15 @@ ALTER TABLE `user_sidebar_preferences`
 -- Constraints for table `vocational_levels`
 --
 ALTER TABLE `vocational_levels`
-  ADD CONSTRAINT `fk_vocational_levels_category` FOREIGN KEY (`educational_category_id`) REFERENCES `educational_categories` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+  ADD CONSTRAINT `fk_vocational_levels_category` FOREIGN KEY (`educational_category_id`) REFERENCES `educational_categories` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_vocational_levels_owner` FOREIGN KEY (`owner_admin_id`) REFERENCES `users` (`id`) ON DELETE SET NULL;
 
 --
 -- Constraints for table `vocational_programs`
 --
 ALTER TABLE `vocational_programs`
-  ADD CONSTRAINT `fk_vocational_programs_level` FOREIGN KEY (`vocational_level_id`) REFERENCES `vocational_levels` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+  ADD CONSTRAINT `fk_vocational_programs_level` FOREIGN KEY (`vocational_level_id`) REFERENCES `vocational_levels` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_vocational_programs_owner` FOREIGN KEY (`owner_admin_id`) REFERENCES `users` (`id`) ON DELETE SET NULL;
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

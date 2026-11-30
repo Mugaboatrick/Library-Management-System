@@ -107,10 +107,13 @@ CREATE TABLE IF NOT EXISTS languages (
   code VARCHAR(20) NULL,
   description VARCHAR(255) NULL,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
+  owner_admin_id INT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_language_name (name),
-  UNIQUE KEY uq_language_code (code)
+  KEY idx_languages_owner_admin (owner_admin_id),
+  UNIQUE KEY uq_language_owner_name (owner_admin_id, name),
+  UNIQUE KEY uq_language_owner_code (owner_admin_id, code),
+  CONSTRAINT fk_languages_owner_admin FOREIGN KEY (owner_admin_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------
@@ -122,10 +125,13 @@ CREATE TABLE IF NOT EXISTS shelf_locations (
   code VARCHAR(50) NOT NULL,
   description VARCHAR(255) NULL,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
+  owner_admin_id INT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_shelf_location_name (name),
-  UNIQUE KEY uq_shelf_location_code (code)
+  KEY idx_shelf_locations_owner_admin (owner_admin_id),
+  UNIQUE KEY uq_shelf_location_owner_name (owner_admin_id, name),
+  UNIQUE KEY uq_shelf_location_owner_code (owner_admin_id, code),
+  CONSTRAINT fk_shelf_locations_owner_admin FOREIGN KEY (owner_admin_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS books (
@@ -165,11 +171,16 @@ CREATE TABLE IF NOT EXISTS books (
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS categories (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(100) NOT NULL UNIQUE,
-  code VARCHAR(20) NOT NULL UNIQUE,       -- short code e.g. CCB, NOV, REF, BIB
+  name VARCHAR(100) NOT NULL,
+  code VARCHAR(20) NOT NULL,       -- short code e.g. CCB, NOV, REF, BIB
   description VARCHAR(255),
+  owner_admin_id INT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_categories_owner_admin (owner_admin_id),
+  UNIQUE KEY uq_categories_owner_name (owner_admin_id, name),
+  UNIQUE KEY uq_categories_owner_code (owner_admin_id, code),
+  CONSTRAINT fk_categories_owner_admin FOREIGN KEY (owner_admin_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 -- ------------------------------------------------------------

@@ -1,4 +1,6 @@
 const { pool } = require('../config/db');
+const { isConfirmedSuperAdmin } = require('../utils/userRoles');
+const { adminOwnerId, adminOwnerScope } = require('../utils/dataOwnership');
 
 const normalizeName = (value) => String(value ?? '').trim().replace(/\s+/g, ' ');
 const normalizeCode = (value) => String(value ?? '').trim().toUpperCase().replace(/\s+/g, '');
@@ -28,32 +30,51 @@ const validateLanguage = (body, { existingId = null } = {}) => {
   return { id, name, code: code || null, description: description || null, isActive };
 };
 
-const findDuplicate = async (connection, { name, code, id }) => {
+const findDuplicate = async (connection, { name, code, id, ownerId }) => {
   const [nameRows] = await connection.query(
-    `SELECT id, name FROM languages WHERE LOWER(TRIM(name)) = LOWER(?) AND id <> ? LIMIT 1`,
-    [name, id || 0]
+    `SELECT id, name FROM languages
+     WHERE LOWER(TRIM(name)) = LOWER(?) AND id <> ? AND owner_admin_id <=> ? LIMIT 1`,
+    [name, id || 0, ownerId]
   );
   if (nameRows.length) return { field: 'name', message: `A language named "${name}" already exists.` };
 
   if (code) {
     const [codeRows] = await connection.query(
-      `SELECT id, code FROM languages WHERE LOWER(TRIM(code)) = LOWER(?) AND id <> ? LIMIT 1`,
-      [code, id || 0]
+      `SELECT id, code FROM languages
+       WHERE LOWER(TRIM(code)) = LOWER(?) AND id <> ? AND owner_admin_id <=> ? LIMIT 1`,
+      [code, id || 0, ownerId]
     );
     if (codeRows.length) return { field: 'code', message: `A language with code "${code}" already exists.` };
   }
   return null;
 };
 
+const languageScope = (req) => adminOwnerScope(req.user, 'l.owner_admin_id');
+const bookScope = (req) => adminOwnerScope(req.user, 'b.owner_admin_id');
+const scopeWhere = (scope) => scope.clause ? `WHERE ${scope.clause}` : '';
+const ownerSelect = (req) => isConfirmedSuperAdmin(req.user)
+  ? `, CONCAT(owner.first_name, ' ', owner.last_name) AS owner_admin_name,
+       owner.role AS owner_admin_role`
+  : '';
+const ownerJoin = (req) => isConfirmedSuperAdmin(req.user)
+  ? 'LEFT JOIN users owner ON owner.id = l.owner_admin_id'
+  : '';
+
 // Full list for Categories & Subjects → Languages, including how many books
 // currently use each language so the UI can explain why deletion is blocked.
 exports.listLanguages = async (req, res) => {
   try {
+    const scope = languageScope(req);
+    const usedByOwner = bookScope(req);
     const [rows] = await pool.query(
       `SELECT l.*,
-              (SELECT COUNT(*) FROM books b WHERE b.language_id = l.id) AS book_count
+              (SELECT COUNT(*) FROM books b WHERE b.language_id = l.id${usedByOwner.clause ? ` AND ${usedByOwner.clause}` : ''}) AS book_count
+              ${ownerSelect(req)}
        FROM languages l
+       ${ownerJoin(req)}
+       ${scopeWhere(scope)}
        ORDER BY l.is_active DESC, l.name ASC`
+      , [...usedByOwner.params, ...scope.params]
     );
     res.json({ success: true, data: rows });
   } catch (err) {
@@ -65,11 +86,13 @@ exports.listLanguages = async (req, res) => {
 // Active languages only, for the Add New Book / Edit Book dropdown.
 exports.listActiveLanguages = async (req, res) => {
   try {
+    const scope = languageScope(req);
     const [rows] = await pool.query(
-      `SELECT id, name, code, description
-       FROM languages
-       WHERE is_active = 1
-       ORDER BY name ASC`
+      `SELECT l.id, l.name, l.code, l.description, l.owner_admin_id
+       FROM languages l
+       WHERE l.is_active = 1${scope.clause ? ` AND ${scope.clause}` : ''}
+       ORDER BY l.name ASC`,
+      scope.params
     );
     res.json({ success: true, data: rows });
   } catch (err) {
@@ -85,14 +108,15 @@ exports.addLanguage = async (req, res) => {
       return res.status(400).json({ success: false, message: validated.error });
     }
 
-    const duplicate = await findDuplicate(pool, validated);
+    const ownerId = adminOwnerId(req.user);
+    const duplicate = await findDuplicate(pool, { ...validated, ownerId });
     if (duplicate) {
       return res.status(409).json({ success: false, message: duplicate.message, field: duplicate.field });
     }
 
     const [result] = await pool.query(
-      `INSERT INTO languages (name, code, description, is_active) VALUES (?, ?, ?, ?)`,
-      [validated.name, validated.code, validated.description, validated.isActive]
+      `INSERT INTO languages (name, code, description, is_active, owner_admin_id) VALUES (?, ?, ?, ?, ?)`,
+      [validated.name, validated.code, validated.description, validated.isActive, ownerId]
     );
     const [rows] = await pool.query('SELECT * FROM languages WHERE id = ?', [result.insertId]);
     res.status(201).json({
@@ -116,7 +140,11 @@ exports.updateLanguage = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Language not found.' });
     }
 
-    const [existingRows] = await pool.query('SELECT * FROM languages WHERE id = ?', [id]);
+    const scope = languageScope(req);
+    const [existingRows] = await pool.query(
+      `SELECT l.* FROM languages l WHERE l.id = ?${scope.clause ? ` AND ${scope.clause}` : ''}`,
+      [id, ...scope.params]
+    );
     if (!existingRows.length) {
       return res.status(404).json({ success: false, message: 'Language not found.' });
     }
@@ -135,19 +163,25 @@ exports.updateLanguage = async (req, res) => {
       return res.status(400).json({ success: false, message: validated.error });
     }
 
-    const duplicate = await findDuplicate(pool, validated);
+    const duplicate = await findDuplicate(pool, { ...validated, ownerId: existing.owner_admin_id });
     if (duplicate) {
       return res.status(409).json({ success: false, message: duplicate.message, field: duplicate.field });
     }
 
     await pool.query(
-      `UPDATE languages SET name = ?, code = ?, description = ?, is_active = ? WHERE id = ?`,
-      [validated.name, validated.code, validated.description, validated.isActive, id]
+      `UPDATE languages SET name = ?, code = ?, description = ?, is_active = ?
+       WHERE id = ?${scope.clause ? ` AND ${scope.clause.replace('l.', '')}` : ''}`,
+      [validated.name, validated.code, validated.description, validated.isActive, id, ...scope.params]
     );
+    const usedByOwner = bookScope(req);
     const [rows] = await pool.query(
-      `SELECT l.*, (SELECT COUNT(*) FROM books b WHERE b.language_id = l.id) AS book_count
-       FROM languages l WHERE l.id = ?`,
-      [id]
+      `SELECT l.*,
+              (SELECT COUNT(*) FROM books b WHERE b.language_id = l.id${usedByOwner.clause ? ` AND ${usedByOwner.clause}` : ''}) AS book_count
+              ${ownerSelect(req)}
+       FROM languages l
+       ${ownerJoin(req)}
+       WHERE l.id = ?${scope.clause ? ` AND ${scope.clause}` : ''}`,
+      [...usedByOwner.params, id, ...scope.params]
     );
     res.json({ success: true, message: 'Language updated successfully.', data: rows[0] });
   } catch (err) {
@@ -166,10 +200,16 @@ exports.deleteLanguage = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Language not found.' });
     }
 
+    const scope = languageScope(req);
+    const usedByOwner = bookScope(req);
     const [rows] = await pool.query(
-      `SELECT l.*, (SELECT COUNT(*) FROM books b WHERE b.language_id = l.id) AS book_count
-       FROM languages l WHERE l.id = ?`,
-      [id]
+      `SELECT l.*,
+              (SELECT COUNT(*) FROM books b WHERE b.language_id = l.id${usedByOwner.clause ? ` AND ${usedByOwner.clause}` : ''}) AS book_count
+              ${ownerSelect(req)}
+       FROM languages l
+       ${ownerJoin(req)}
+       WHERE l.id = ?${scope.clause ? ` AND ${scope.clause}` : ''}`,
+      [...usedByOwner.params, id, ...scope.params]
     );
     if (!rows.length) {
       return res.status(404).json({ success: false, message: 'Language not found.' });
@@ -182,7 +222,10 @@ exports.deleteLanguage = async (req, res) => {
       });
     }
 
-    await pool.query('DELETE FROM languages WHERE id = ?', [id]);
+    await pool.query(
+      `DELETE FROM languages WHERE id = ?${scope.clause ? ` AND ${scope.clause.replace('l.', '')}` : ''}`,
+      [id, ...scope.params]
+    );
     res.json({ success: true, message: 'Language deleted successfully.' });
   } catch (err) {
     if (err.code === 'ER_ROW_IS_REFERENCED_2') {

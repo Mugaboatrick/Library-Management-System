@@ -71,6 +71,47 @@ test('lists all four categories and counts only stored membership records', asyn
   ]);
 });
 
+test('scopes club members by administrator and exposes creator identity to Super Admin', async () => {
+  const queries = [];
+  pool.query = async (sql, params = []) => {
+    queries.push({ sql: String(sql), params });
+    if (String(sql).includes('COUNT(*) AS total')) return [[{ total: 0 }], []];
+    return [[], []];
+  };
+
+  const adminResponse = response();
+  await controller.listMembers({
+    params: { category: 'reading' },
+    query: {},
+    user: { id: 211, role: 'SECONDARY_ADMIN', is_admin: true }
+  }, adminResponse);
+
+  assert.equal(adminResponse.statusCode, 200);
+  assert.match(queries[0].sql, /m\.created_by = \?/);
+  assert.match(queries[0].sql, /u\.owner_admin_id = \?/);
+  assert.deepEqual(queries[0].params, ['READING', 211, 211]);
+  assert.ok(!queries[1].sql.includes('creator.first_name'));
+
+  queries.length = 0;
+  const superAdminResponse = response();
+  await controller.listMembers({
+    params: { category: 'reading' },
+    query: {},
+    user: {
+      id: 1,
+      role: 'SUPER_ADMIN',
+      customer_id: 'LIB0001',
+      email: 'librarian@hopehavenschool.org',
+      is_admin: true
+    }
+  }, superAdminResponse);
+
+  assert.equal(superAdminResponse.statusCode, 200);
+  assert.ok(!queries[0].sql.includes('m.created_by = ?'));
+  assert.match(queries[1].sql, /m\.created_by AS owner_admin_id/);
+  assert.match(queries[1].sql, /creator\.first_name/);
+});
+
 test('enrolls an existing student account without changing the user record', async () => {
   const queries = [];
   let committed = false;

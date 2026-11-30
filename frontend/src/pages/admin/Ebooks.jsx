@@ -9,6 +9,7 @@ import AddEbookPanel from '../../components/admin/AddEbookPanel';
 import LanguageSelect from '../../components/admin/LanguageSelect';
 import { ebookService, bookService, categoryService, languageService, reportService, fetchAllPages } from '../../services';
 import { notifications as toast } from '../../utils/notifications';
+import { printBarcodeLabels, renderBarcodeLabelBarsDataUrl } from '../../utils/barcode';
 import RelabelScannerModal from '../../components/admin/RelabelScannerModal';
 import { ACCESS_MODES, accessModeBadge } from '../../utils/ebookAccess';
 import { useAuth } from '../../context/AuthContext';
@@ -305,6 +306,28 @@ const AdminEbooks = () => {
     a.href = bc.dataUrl;
     a.download = `${String(bc.code).replace(/[^A-Z0-9]/g, '_')}_barcode.png`;
     a.click();
+  };
+
+  // Printing must not use window.print(): that would put the whole dashboard on
+  // A4 paper. Open the dedicated 75mm x 50mm label document instead, using the
+  // bars-only symbol; that document prints the book title as a small text line
+  // and the copy code as 8pt text below the symbol. The scanned value is still
+  // just the copy code.
+  const printSavedLabel = () => {
+    if (!savedLabel?.code) return;
+    try {
+      const dataUrl = renderBarcodeLabelBarsDataUrl(String(savedLabel.code));
+      const opened = printBarcodeLabels([{
+        code: savedLabel.code,
+        dataUrl,
+        title: savedLabel.title
+      }]);
+      if (!opened) {
+        toast.error('Your browser blocked the barcode print window. Allow pop-ups for this site and try again.');
+      }
+    } catch {
+      toast.error('Could not prepare the barcode label for printing.');
+    }
   };
 
   // Apply a barcode scanned off the book itself, replacing the generated code
@@ -650,10 +673,10 @@ const AdminEbooks = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={printSavedLabel}
                   className="px-3 py-1.5 border border-emerald-300 text-emerald-700 rounded-md text-xs hover:bg-emerald-100"
                 >
-                  Print
+                  Print Label
                 </button>
                 {/* A book that arrived with the publisher's own barcode can use it
                     instead of the generated one. Scanned after the save, because
