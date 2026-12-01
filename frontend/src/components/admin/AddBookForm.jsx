@@ -1328,8 +1328,6 @@ const AddBookForm = forwardRef(({ onSave, onCancel, onBookCreated, prefillTitle,
               ))}
             </select>
             {!eduSelectedCategory && <p className="mt-1 text-xs text-gray-500">Select an educational category first.</p>}
-            {eduSelectedCategory?.pathway === 'SECONDARY' && <p className="mt-1 text-xs text-gray-500">Secondary Education: S1-S6.</p>}
-            {eduSelectedCategory?.pathway === 'VOCATIONAL' && <p className="mt-1 text-xs text-gray-500">Vocational Education: Level 3-5.</p>}
             {eduSelectedCategory && eduClassOptions.length === 0 && (
               <p className="mt-1 text-xs text-amber-600">No classes or levels are configured for this educational category yet.</p>
             )}

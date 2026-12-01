@@ -28,7 +28,7 @@ const CategoryManager = ({ open, onClose, onSaved, zIndex = 50 }) => {
   const [savingCat, setSavingCat] = useState(false);
 
   const [subModal, setSubModal] = useState(null); // { mode, cat, subject? }
-  const [subForm, setSubForm] = useState({ name: '', level: 'S1' });
+  const [subForm, setSubForm] = useState({ name: '', level: '' });
   const [savingSub, setSavingSub] = useState(false);
 
   const load = async () => {
@@ -112,12 +112,12 @@ const CategoryManager = ({ open, onClose, onSaved, zIndex = 50 }) => {
   /* ---------- Subject CRUD ---------- */
 
   const addSubjectTo = (cat) => {
-    setSubForm({ name: '', level: 'S1' });
+    setSubForm({ name: '', level: '' });
     setSubModal({ mode: 'add', cat });
   };
 
   const editSubject = (cat, subject) => {
-    setSubForm({ name: subject.name || '', level: subject.level || 'S1' });
+    setSubForm({ name: subject.name || '', level: subject.level || 'UNCLASSIFIED' });
     setSubModal({ mode: 'edit', cat, subject });
   };
 
@@ -130,11 +130,15 @@ const CategoryManager = ({ open, onClose, onSaved, zIndex = 50 }) => {
     setSavingSub(true);
     try {
       const catId = subModal.cat.id;
+      const subjectPayload = {
+        ...subForm,
+        level: subForm.level === 'UNCLASSIFIED' ? null : subForm.level
+      };
       if (subModal.mode === 'add') {
-        await categoryService.addSubject(catId, subForm);
+        await categoryService.addSubject(catId, subjectPayload);
         toast.success('Subject added');
       } else {
-        await categoryService.updateSubject(catId, subModal.subject.id, subForm);
+        await categoryService.updateSubject(catId, subModal.subject.id, subjectPayload);
         toast.success('Subject updated');
       }
       setSubModal(null);
@@ -150,7 +154,7 @@ const CategoryManager = ({ open, onClose, onSaved, zIndex = 50 }) => {
   const handleDeleteSubject = async (cat, subject) => {
     if (!(await confirm({
       title: 'Delete subject?',
-      message: `Are you sure you want to delete "${subject.name} (${subject.level})"?`,
+      message: `Are you sure you want to delete "${subject.name} (${subject.level || 'Unclassified'})"?`,
       confirmText: 'Delete subject',
       tone: 'destructive'
     }))) return;
@@ -166,8 +170,15 @@ const CategoryManager = ({ open, onClose, onSaved, zIndex = 50 }) => {
 
   const groupedSubjects = (subjects) => {
     const groups = {};
-    LEVELS.forEach(l => { groups[l] = (subjects || []).filter(s => (s.level || 'S1').toUpperCase() === l); });
-    groups['OTHER'] = (subjects || []).filter(s => !LEVELS.includes((s.level || 'S1').toUpperCase()));
+    const normalizeLevel = (subject) => typeof subject.level === 'string' ? subject.level.trim().toUpperCase() : '';
+    LEVELS.forEach((level) => {
+      groups[level] = (subjects || []).filter((subject) => normalizeLevel(subject) === level);
+    });
+    groups.UNCLASSIFIED = (subjects || []).filter((subject) => !normalizeLevel(subject) || normalizeLevel(subject) === 'UNCLASSIFIED');
+    groups.OTHER = (subjects || []).filter((subject) => {
+      const level = normalizeLevel(subject);
+      return level && level !== 'UNCLASSIFIED' && !LEVELS.includes(level);
+    });
     return groups;
   };
 
@@ -177,7 +188,7 @@ const CategoryManager = ({ open, onClose, onSaved, zIndex = 50 }) => {
         <div>
           <button onClick={openAddCategory} className="inline-flex items-center gap-1 px-3 py-1.5 bg-primary-600 text-white rounded-lg text-sm hover:bg-primary-700"><Plus className="h-4 w-4" aria-hidden="true" />Add Category</button>
         </div>
-        <p className="text-xs text-gray-500">Create, edit and delete categories and their subjects (S1–S6)</p>
+        <p className="text-xs text-gray-500">Create, edit and delete categories and their subjects (S1–S6 or Unclassified)</p>
       </div>
 
       {loading ? (
@@ -186,6 +197,8 @@ const CategoryManager = ({ open, onClose, onSaved, zIndex = 50 }) => {
         <div className="max-h-[55vh] overflow-y-auto pr-1 space-y-2">
           {categories.map((cat) => {
             const groups = groupedSubjects(cat.subjects);
+            const populatedLevels = LEVELS.filter(level => groups[level].length > 0);
+            const hasSubjects = populatedLevels.length > 0 || groups.UNCLASSIFIED.length > 0 || groups.OTHER.length > 0;
             const total = (cat.subjects || []).length;
             return (
               <div key={cat.id} className={`rounded-lg border ${expanded === cat.id ? 'border-primary-300 bg-primary-50/40' : 'border-gray-200'}`}>
@@ -209,31 +222,68 @@ const CategoryManager = ({ open, onClose, onSaved, zIndex = 50 }) => {
 
                 {expanded === cat.id && (
                   <div className="px-3 pb-3">
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-2">
-                      {LEVELS.map((level) => {
-                        const subs = groups[level] || [];
-                        return (
-                          <div key={level} className={`rounded-md border p-1.5 ${subs.length ? 'bg-white border-gray-200' : 'bg-gray-50 border-dashed border-gray-200'}`}>
-                            <div className="flex items-center justify-between mb-1">
-                              <span className={`px-1.5 py-0.5 rounded text-2xs font-bold ${LEVEL_COLORS[level]}`}>{level}</span>
-                              <span className="text-2xs text-gray-500">{subs.length}</span>
-                            </div>
-                            <div className="space-y-0.5">
-                              {subs.map(s => (
-                                <div key={s.id} className="flex items-center justify-between group">
-                                  <span className="text-xs text-gray-700 truncate">{s.name}</span>
-                                  <span className="flex-shrink-0 hidden group-hover:flex items-center gap-1">
+                    {populatedLevels.length > 0 || groups.UNCLASSIFIED.length > 0 ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-2">
+                        {populatedLevels.map(level => {
+                          const subs = groups[level];
+                          return (
+                            <div key={level} className="rounded-md border border-gray-200 bg-white p-1.5">
+                              <div className="flex items-center justify-between mb-1">
+                                <span className={`px-1.5 py-0.5 rounded text-2xs font-bold ${LEVEL_COLORS[level]}`}>{level}</span>
+                                <span className="text-2xs text-gray-500">{subs.length}</span>
+                              </div>
+                              <div className="space-y-0.5">
+                                {subs.map(s => (
+                                  <div key={s.id} className="flex items-center justify-between group">
+                                    <span className="text-xs text-gray-700 truncate">{s.name}</span>
+                                    <span className="flex-shrink-0 hidden group-hover:flex items-center gap-1">
 <button onClick={() => editSubject(cat, s)} title="Edit" aria-label="Edit subject" className="text-violet-600 hover:text-violet-800 leading-none"><Pencil className="h-4 w-4" strokeWidth={1.9} aria-hidden="true" /></button>
 <button onClick={() => handleDeleteSubject(cat, s)} title="Delete" aria-label="Delete subject" className="text-red-600 hover:text-red-800 leading-none"><Trash2 className="h-4 w-4" strokeWidth={1.9} aria-hidden="true" /></button>
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {groups.UNCLASSIFIED.length > 0 && (
+                          <div className="rounded-md border border-gray-200 bg-white p-1.5">
+                            <div className="mb-1">
+                              <span className="px-1.5 py-0.5 rounded text-2xs font-bold bg-gray-100 text-gray-700">Unclassified</span>
+                            </div>
+                            <div className="space-y-0.5">
+                              {groups.UNCLASSIFIED.map(subject => (
+                                <div key={subject.id} className="flex items-center justify-between group">
+                                  <span className="text-xs text-gray-700 truncate">{subject.name}</span>
+                                  <span className="flex-shrink-0 hidden group-hover:flex items-center gap-1">
+                                    <button onClick={() => editSubject(cat, subject)} title="Edit" aria-label="Edit subject" className="text-violet-600 hover:text-violet-800 leading-none"><Pencil className="h-4 w-4" strokeWidth={1.9} aria-hidden="true" /></button>
+                                    <button onClick={() => handleDeleteSubject(cat, subject)} title="Delete" aria-label="Delete subject" className="text-red-600 hover:text-red-800 leading-none"><Trash2 className="h-4 w-4" strokeWidth={1.9} aria-hidden="true" /></button>
                                   </span>
                                 </div>
                               ))}
-                              {subs.length === 0 && <p className="text-2xs text-gray-500 italic">(empty)</p>}
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
+                        )}
+                      </div>
+                    ) : !hasSubjects ? (
+                      <p className="mb-2 text-xs text-gray-500">No subjects added yet.</p>
+                    ) : null}
+                    {groups.OTHER.length > 0 && (
+                      <div className="mb-2 rounded-md border border-amber-200 bg-amber-50 p-1.5">
+                        <span className="text-2xs font-bold text-amber-600">OTHER</span>
+                        <div className="mt-1 space-y-0.5">
+                          {groups.OTHER.map(subject => (
+                            <div key={subject.id} className="flex items-center justify-between group">
+                              <span className="text-xs text-gray-700">{subject.name} ({subject.level})</span>
+                              <span className="flex-shrink-0 hidden group-hover:flex items-center gap-1">
+                                <button onClick={() => editSubject(cat, subject)} title="Edit" aria-label="Edit subject" className="text-violet-600 hover:text-violet-800 leading-none"><Pencil className="h-4 w-4" strokeWidth={1.9} aria-hidden="true" /></button>
+                                <button onClick={() => handleDeleteSubject(cat, subject)} title="Delete" aria-label="Delete subject" className="text-red-600 hover:text-red-800 leading-none"><Trash2 className="h-4 w-4" strokeWidth={1.9} aria-hidden="true" /></button>
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     <button onClick={() => addSubjectTo(cat)} className="inline-flex items-center text-xs text-primary-600 hover:underline"><Plus className="mr-0.5 h-3.5 w-3.5" aria-hidden="true" />Add Subject</button>
                   </div>
                 )}
@@ -288,8 +338,10 @@ const CategoryManager = ({ open, onClose, onSaved, zIndex = 50 }) => {
           </div>
           <div className="mb-4">
             <label className="block text-xs font-medium text-gray-600 mb-1">Level *</label>
-            <select value={subForm.level} onChange={(e) => setSubForm({ ...subForm, level: e.target.value })} className={inputCls}>
+            <select value={subForm.level} onChange={(e) => setSubForm({ ...subForm, level: e.target.value })} className={inputCls} required>
+              <option value="" disabled>Select a level</option>
               {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+              <option value="UNCLASSIFIED">Unclassified</option>
             </select>
           </div>
           <div className="flex justify-end gap-2">

@@ -123,35 +123,11 @@ ALTER TABLE users
 
 -- Educational Categories
 INSERT IGNORE INTO educational_categories (name, pathway, description) VALUES
-  ('Secondary Education', 'SECONDARY', 'Ordinary and Advanced level secondary schooling (S1 to S6)'),
+  ('Secondary Education', 'SECONDARY', 'Ordinary and Advanced level secondary schooling'),
   ('Technical and Vocational Education', 'VOCATIONAL', 'Technical and vocational education and training (Levels 3 to 5)');
 
--- Secondary Classes (under Secondary Education)
-INSERT IGNORE INTO secondary_classes (educational_category_id, name, description)
-SELECT ec.id, c.name, c.description
-FROM educational_categories ec
-CROSS JOIN (
-  SELECT 'S1' AS name, 'Senior One' AS description UNION ALL
-  SELECT 'S2', 'Senior Two' UNION ALL
-  SELECT 'S3', 'Senior Three' UNION ALL
-  SELECT 'S4', 'Senior Four' UNION ALL
-  SELECT 'S5', 'Senior Five' UNION ALL
-  SELECT 'S6', 'Senior Six'
-) c
-WHERE ec.pathway = 'SECONDARY';
-
--- Academic Combinations (under Secondary Classes)
--- MPG, MCB, PCB under S5 and S6 (typical advanced level combinations)
-INSERT IGNORE INTO academic_combinations (secondary_class_id, name, description)
-SELECT sc.id, ac.name, ac.description
-FROM secondary_classes sc
-JOIN educational_categories ec ON sc.educational_category_id = ec.id
-CROSS JOIN (
-  SELECT 'MPG' AS name, 'Mathematics, Physics, Geography' AS description UNION ALL
-  SELECT 'MCB', 'Mathematics, Chemistry, Biology' UNION ALL
-  SELECT 'PCB', 'Physics, Chemistry, Biology'
-) ac
-WHERE ec.pathway = 'SECONDARY' AND sc.name IN ('S5', 'S6');
+-- Secondary classes and academic combinations are intentionally not seeded.
+-- Administrators add only the classes and combinations actually used.
 
 -- Vocational Levels (under Technical & Vocational Education)
 INSERT IGNORE INTO vocational_levels (educational_category_id, name, description)

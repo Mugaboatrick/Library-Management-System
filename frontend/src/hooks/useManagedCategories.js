@@ -6,9 +6,9 @@ import { categoryService } from '../services';
 // ever offer the subjects of the category currently chosen, otherwise picking
 // e.g. "Biblical Books" would show subjects belonging to other categories.
 //
-// Each subject exists once per LEVEL (S1..S6), which is why one name appears
-// as several rows. The dropdown stores just the name, so they are collapsed
-// to one option per distinct name.
+// Each subject can have an S1..S6 level or be Unclassified, which is why one
+// name may appear in several rows. The dropdown stores just the name, so they
+// are collapsed to one option per distinct name.
 export const useManagedCategories = () => {
   const [managedCats, setManagedCats] = useState([]);
   const [subjectsByCategory, setSubjectsByCategory] = useState({});

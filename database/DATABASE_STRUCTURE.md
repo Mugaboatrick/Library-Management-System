@@ -11,8 +11,8 @@ The schema includes the application tables listed below:
 | Table | Purpose and important data | Relationships and constraints |
 |---|---|---|
 | `roles` | Built-in roles `SUPER_ADMIN`, `SECONDARY_ADMIN`, `TVET_ADMIN`, legacy `LIBRARIAN`, `STUDENT`, `TEACHER`, and `GUEST`; future configured roles may be added. | `name` is unique; `is_admin` and `responsibility` describe administrator roles; user accounts reference a role by `role_id`. |
-| `educational_categories` | Educational pathways, such as secondary or vocational. | Parent of secondary classes and vocational levels. |
-| `secondary_classes` | Secondary class names (for example S1–S6). | Belongs to an educational category; class name is unique. |
+| `educational_categories` | Educational pathways, such as secondary or vocational. | Parent of secondary classes and vocational levels; categories may have no classes. |
+| `secondary_classes` | Administrator-registered secondary class names. | Belongs to an educational category; class name is unique within that category. |
 | `academic_combinations` | Subject combinations associated with secondary classes. | Belongs to a secondary class; combination name is unique within that class. |
 | `vocational_levels` | Vocational levels within a pathway. | Belongs to an educational category; level name is unique. |
 | `vocational_programs` | Programs offered at vocational levels. | Belongs to a vocational level; program name is unique within that level. |
@@ -23,7 +23,7 @@ The schema includes the application tables listed below:
 | `languages` | Managed language options for book records. | Unique name and optional unique code. |
 | `shelf_locations` | Managed physical shelf locations. | Unique name and code; books may reference a location. |
 | `categories` | Managed library catalog categories. | Unique category name and code. |
-| `subjects` | Subjects within a catalog category and level. | References `categories`; unique category/name/level combination. |
+| `subjects` | Subjects within a catalog category, optionally assigned to S1-S6. | References `categories`; `level` is nullable for Unclassified subjects (not linked to the education-class tables). Existing level assignments are preserved. |
 | `books` | Bibliographic title-level metadata, optional ISBN, official replacement price and compensation values, language and shelf references, and catalog copy counters. | `price` is a non-negative `DECIMAL(10,2)`; `currency_code` identifies its currency. New prices default to USD. Optional references to `languages` and `shelf_locations`. |
 | `book_copies` | Individual physical copy inventory, status, barcode payload and condition. | Each copy has a unique `copy_code` and references one book. This is the physical-copy identity used by borrowing workflows. |
 | `barcode_sequences` | Atomic high-water allocator for each barcode prefix. | `prefix` is the primary key; saves reserve suffix ranges in one operation, while previews do not consume suffixes. The three-digit `000` suffix is reserved last. |

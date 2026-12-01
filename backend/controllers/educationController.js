@@ -306,12 +306,14 @@ exports.addSecondaryClass = async (req, res) => {
     if (cat.length === 0) {
       return res.status(404).json({ success: false, message: 'Educational category not found' });
     }
-    if (!sameOwner(cat[0].owner_admin_id, ownerId)) {
+    const superAdmin = isConfirmedSuperAdmin(req.user);
+    if (!superAdmin && !sameOwner(cat[0].owner_admin_id, ownerId)) {
       return res.status(404).json({ success: false, message: 'Educational category not found' });
     }
     if (cat[0].pathway !== 'SECONDARY') {
       return res.status(400).json({ success: false, message: 'Secondary classes only belong to Secondary Education category' });
     }
+    const classOwnerId = superAdmin ? cat[0].owner_admin_id : ownerId;
 
     const [existing] = await pool.query(
       'SELECT id FROM secondary_classes WHERE educational_category_id = ? AND name = ?',
@@ -324,7 +326,7 @@ exports.addSecondaryClass = async (req, res) => {
     const [result] = await pool.query(
       `INSERT INTO secondary_classes (educational_category_id, name, description, owner_admin_id)
        VALUES (?, ?, ?, ?)`,
-      [educational_category_id, className, description || null, ownerId]
+      [educational_category_id, className, description || null, classOwnerId]
     );
 
     await pool.query(

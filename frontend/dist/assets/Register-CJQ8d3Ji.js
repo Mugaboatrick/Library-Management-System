@@ -1,1 +1,0 @@
-import{a,r as n,n as e}from"./index-B4J0zkhz.js";const i=()=>{const t=a();return n.useEffect(()=>{e.info("Account registration is done by the librarian only. Scan your QR card to sign in."),t("/login",{replace:!0})},[t]),null};export{i as default};

@@ -178,7 +178,7 @@ const EducationManager = ({ children, onChanged }) => {
       }
       toast.success(res?.data?.message || 'Saved');
       closeModal();
-      load();
+      await load();
       onChanged?.();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to save');
@@ -252,12 +252,9 @@ const EducationManager = ({ children, onChanged }) => {
     const catClasses = classes.filter((c) => c.educational_category_id === category.id);
     return (
       <div className="mt-3 pl-3 border-l-2 border-blue-100 space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wide text-blue-700">Classes</span>
-          <AddBtn onClick={() => openAdd('class', { category })}><Plus className="mr-1 inline h-4 w-4" aria-hidden="true" />Class</AddBtn>
-        </div>
+        <span className="text-xs font-bold uppercase tracking-wide text-blue-700">Classes</span>
         {catClasses.length === 0 ? (
-          <p className="text-xs text-gray-500">No classes yet.</p>
+          <p className="text-xs text-gray-500">No classes added yet.</p>
         ) : (
           catClasses.map((cls) => {
             const clsCombos = combinations.filter((c) => c.secondary_class_id === cls.id);
@@ -398,7 +395,7 @@ const EducationManager = ({ children, onChanged }) => {
         <div className="flex-1">
           <h2 className="font-bold text-gray-800">Educational Structure</h2>
           <p className="text-xs text-gray-500">
-            Manage the two pathways: Secondary Education (S1–S6) and Technical &amp; Vocational Education (Levels 3–5).
+            Manage education pathways and add classes, levels, combinations, and programs as needed.
           </p>
         </div>
         <AddBtn onClick={() => openAdd('category')}><Plus className="mr-1 inline h-4 w-4" aria-hidden="true" />Educational Category</AddBtn>
@@ -432,47 +429,56 @@ const EducationManager = ({ children, onChanged }) => {
                   }`}
                 >
                   {/* Whole header is the toggle: click (or keyboard) expands/collapses */}
-                  <button
-                    type="button"
-                    onClick={() => setExpandedCat(expanded ? null : cat.id)}
-                    aria-expanded={expanded}
-                    aria-controls={`edu-cat-body-${cat.id}`}
-                    className={`w-full text-left px-4 py-4 flex items-start gap-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500 transition ${
-                      expanded ? (isVocational ? 'bg-purple-50/40' : 'bg-emerald-50/40') : 'hover:bg-gray-50/60'
-                    }`}
-                  >
-                    <span
-                      className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center text-lg ${
-                        isVocational ? 'bg-purple-100' : 'bg-emerald-100'
-                      }`}
-                      aria-hidden="true"
+                  <div className={`flex items-start gap-2 px-4 py-4 transition ${
+                    expanded ? (isVocational ? 'bg-purple-50/40' : 'bg-emerald-50/40') : 'hover:bg-gray-50/60'
+                  }`}>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedCat(expanded ? null : cat.id)}
+                      aria-expanded={expanded}
+                      aria-controls={`edu-cat-body-${cat.id}`}
+                      className="min-w-0 flex-1 text-left flex items-start gap-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
                     >
-                      {isVocational
-                        ? <Wrench className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />
-                        : <GraduationCap className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />}
-                    </span>
-                    <span className="flex-1 min-w-0">
-                      <span className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-sm text-gray-800">{cat.name}</span>
-                        <Chip tone={isVocational ? 'purple' : 'green'}>
-                          {isVocational ? 'Technical & Vocational' : 'Secondary'}
-                        </Chip>
+                      <span
+                        className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center text-lg ${
+                          isVocational ? 'bg-purple-100' : 'bg-emerald-100'
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {isVocational
+                          ? <Wrench className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />
+                          : <GraduationCap className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />}
                       </span>
-                      {cat.description && <span className="block text-xs text-gray-500 mt-0.5">{cat.description}</span>}
-                      {isSuperAdmin && <span className="block text-xs text-gray-500">Owner: {ownerLabel(cat)}</span>}
-                      <span className="block mt-1.5 text-xs font-semibold text-gray-600">
-                        {childWord} · {categoryStudentCount} student{categoryStudentCount === 1 ? '' : 's'}
+                      <span className="flex-1 min-w-0">
+                        <span className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-sm text-gray-800">{cat.name}</span>
+                          <Chip tone={isVocational ? 'purple' : 'green'}>
+                            {isVocational ? 'Technical & Vocational' : 'Secondary'}
+                          </Chip>
+                        </span>
+                        {cat.description && <span className="block text-xs text-gray-500 mt-0.5">{cat.description}</span>}
+                        {isSuperAdmin && <span className="block text-xs text-gray-500">Owner: {ownerLabel(cat)}</span>}
+                        <span className="block mt-1.5 text-xs font-semibold text-gray-600">
+                          {childWord} · {categoryStudentCount} student{categoryStudentCount === 1 ? '' : 's'}
+                        </span>
                       </span>
-                    </span>
-                    {/* Chevron flips with expansion to show the card state */}
-                    <ChevronRight
-                      aria-hidden="true"
-                      strokeWidth={1.9}
-                      className={`w-4 h-4 shrink-0 mt-1.5 transition-transform duration-300 ${
-                        expanded ? 'rotate-90' : ''
-                      } ${isVocational ? 'text-purple-400' : 'text-emerald-400'}`}
-                    />
-                  </button>
+                      {/* Chevron flips with expansion to show the card state */}
+                      <ChevronRight
+                        aria-hidden="true"
+                        strokeWidth={1.9}
+                        className={`w-4 h-4 shrink-0 mt-1.5 transition-transform duration-300 ${
+                          expanded ? 'rotate-90' : ''
+                        } ${isVocational ? 'text-purple-400' : 'text-emerald-400'}`}
+                      />
+                    </button>
+                    {!isVocational && (
+                      <div className="pt-1 shrink-0">
+                        <AddBtn onClick={() => openAdd('class', { category: cat })}>
+                          <Plus className="mr-1 inline h-4 w-4" aria-hidden="true" />Add Class
+                        </AddBtn>
+                      </div>
+                    )}
+                  </div>
 
                   {/* Smooth height animation via the grid-rows 0fr -> 1fr trick */}
                   <div
@@ -530,7 +536,7 @@ const EducationManager = ({ children, onChanged }) => {
         {editing && (
           <form onSubmit={handleSubmit} className="space-y-3">
             <div>
-              <label className={labelCls}>Name *</label>
+              <label className={labelCls}>{editing.kind === 'class' ? 'Class name *' : 'Name *'}</label>
               <input
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -566,6 +572,7 @@ const EducationManager = ({ children, onChanged }) => {
                   onChange={(e) => setForm({ ...form, educational_category_id: e.target.value })}
                   className={inputCls}
                   required
+                  disabled={editing.mode === 'add' && Boolean(form.educational_category_id)}
                 >
                   <option value="">— Select category —</option>
                   {secondaryCategories.map((cat) => (

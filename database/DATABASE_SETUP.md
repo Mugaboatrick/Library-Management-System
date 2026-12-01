@@ -142,7 +142,15 @@ The migration attributes historical categories only when a single administrator 
 
 Ordinary administrators are scoped server-side to their own `owner_admin_id` for management APIs, including configuration lookups and book/import references. The Super Admin remains global and receives creator identity fields in management lists. The unauthenticated public catalog intentionally remains global for approved public records.
 
+## Unclassified catalog subjects
+
+Subject levels continue to use the existing S1-S6 values. A subject without a specific level is stored with `subjects.level = NULL` and shown as `Unclassified`; no class or level row is created. New subject forms require an explicit S1-S6 or Unclassified selection, and editing an Unclassified subject keeps its `NULL` level unless the librarian changes it.
+
+On an existing installation, make and verify a fresh database backup, then apply `database\\migrations\\2026-12-01_nullable_subject_level.sql` once. The migration only makes `subjects.level` nullable and changes its default to `NULL`; it does not update or delete existing subject assignments. Fresh installations should use the current `database\\schema.sql`.
+
 ## Linking e-books to education classes
+
+Secondary classes are not generated when an education category is created. Add them explicitly from Members & Login → Educational Structure; a new secondary category starts with no classes. The education-structure migration does not seed secondary classes or academic combinations. Vocational levels remain a separate structure.
 
 The Add/Edit E-Book forms use the selected Education Category ID to load its registered classes. Secondary categories load `secondary_classes`; vocational categories load their registered `vocational_levels` in the same Class field. The API filters each list by category ID and validates the category/class relationship when creating or updating an e-book.
 

@@ -9942,3 +9942,6 @@
 {"timestamp":"2026-11-30T13:36:55.823Z","status":500,"method":"GET","route":"/api/languages/","durationMs":15}
 {"timestamp":"2026-11-30T13:43:47.219Z","status":500,"method":"GET","route":"/api/languages/","durationMs":24}
 {"timestamp":"2026-11-30T13:43:47.231Z","status":500,"method":"GET","route":"/api/categories/","durationMs":39}
+{"timestamp":"2026-12-01T05:34:28.486Z","status":404,"method":"GET","route":"<unmatched>","durationMs":1}
+{"timestamp":"2026-12-01T05:35:44.821Z","status":401,"method":"GET","route":"/api/auth/me","durationMs":7}
+{"timestamp":"2026-12-01T05:36:20.035Z","status":401,"method":"GET","route":"/api/auth/me","durationMs":2}

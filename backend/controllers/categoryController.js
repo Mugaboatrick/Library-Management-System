@@ -13,6 +13,18 @@ const superAdminOwnerFields = (req) => isConfirmedSuperAdmin(req.user)
 const superAdminOwnerJoin = (req) => isConfirmedSuperAdmin(req.user)
   ? 'LEFT JOIN users owner ON owner.id = c.owner_admin_id'
   : '';
+const parseSubjectLevel = (value) => {
+  if (value === null || (typeof value === 'string' && value.trim().toUpperCase() === 'UNCLASSIFIED')) {
+    return { valid: true, level: null };
+  }
+  if (typeof value !== 'string') return { valid: false, level: null };
+
+  const level = value.trim().toUpperCase();
+  return LEVELS.includes(level)
+    ? { valid: true, level }
+    : { valid: false, level: null };
+};
+const subjectLevelError = `Level must be one of: ${LEVELS.join(', ')}, or Unclassified`;
 
 exports.listCategories = async (req, res) => {
   try {
@@ -31,7 +43,7 @@ exports.listCategories = async (req, res) => {
       `SELECT s.*, c.name AS category_name, c.code AS category_code
        FROM subjects s JOIN categories c ON c.id = s.category_id
        ${scopeWhere(scope)}
-       ORDER BY c.id, s.name, FIELD(s.level, 'S1','S2','S3','S4','S5','S6')`,
+       ORDER BY c.id, s.name, (s.level IS NULL), FIELD(s.level, 'S1','S2','S3','S4','S5','S6')`,
       scope.params
     );
 
@@ -82,7 +94,7 @@ exports.getSubjects = async (req, res) => {
       `SELECT s.id, s.name, s.level
        FROM subjects s JOIN categories c ON c.id = s.category_id
        WHERE s.category_id = ?${scope.clause ? ` AND ${scope.clause}` : ''}
-       ORDER BY s.name, FIELD(s.level, 'S1','S2','S3','S4','S5','S6')`,
+       ORDER BY s.name, (s.level IS NULL), FIELD(s.level, 'S1','S2','S3','S4','S5','S6')`,
       [categoryId, ...scope.params]
     );
     res.json({ success: true, data: rows });
@@ -190,16 +202,17 @@ exports.addSubject = async (req, res) => {
   let subjectName = '';
   try {
     const { categoryId } = req.params;
-    const { name, level = 'S1' } = req.body;
+    const { name, level } = req.body;
     subjectName = typeof name === 'string' ? name.trim() : '';
 
     if (!subjectName) {
       return res.status(400).json({ success: false, message: 'Subject name is required' });
     }
-    const lvl = String(level).toUpperCase();
-    if (!LEVELS.includes(lvl)) {
-      return res.status(400).json({ success: false, message: `Level must be one of: ${LEVELS.join(', ')}` });
+    if (!Object.prototype.hasOwnProperty.call(req.body, 'level')) {
+      return res.status(400).json({ success: false, message: subjectLevelError });
     }
+    const parsedLevel = parseSubjectLevel(level);
+    if (!parsedLevel.valid) return res.status(400).json({ success: false, message: subjectLevelError });
 
     const scope = categoryScope(req);
     const [cat] = await pool.query(
@@ -209,15 +222,26 @@ exports.addSubject = async (req, res) => {
     );
     if (!cat.length) return res.status(404).json({ success: false, message: 'Category not found' });
 
+    if (parsedLevel.level === null) {
+      const [duplicate] = await pool.query(
+        `SELECT s.id FROM subjects s JOIN categories c ON c.id = s.category_id
+         WHERE s.category_id = ? AND s.name = ? AND s.level IS NULL${scope.clause ? ` AND ${scope.clause}` : ''}`,
+        [categoryId, subjectName, ...scope.params]
+      );
+      if (duplicate.length) {
+        return res.status(400).json({ success: false, message: `Subject "${subjectName}" already exists as Unclassified` });
+      }
+    }
+
     await pool.query(
       'INSERT INTO subjects (category_id, name, level) VALUES (?, ?, ?)',
-      [categoryId, subjectName, lvl]
+      [categoryId, subjectName, parsedLevel.level]
     );
 
     await pool.query(
       `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details)
        VALUES (?, 'SUBJECT_ADDED', 'SUBJECT', ?, ?)`,
-      [req.user.id, categoryId, `${subjectName} (${lvl}) - ${cat[0].name}`]
+      [req.user.id, categoryId, `${subjectName} (${parsedLevel.level || 'Unclassified'}) - ${cat[0].name}`]
     );
 
     res.status(201).json({ success: true, message: 'Subject added' });
@@ -234,24 +258,43 @@ exports.updateSubject = async (req, res) => {
   try {
     const { categoryId, subjectId } = req.params;
     const { name, level } = req.body;
+    const hasLevel = Object.prototype.hasOwnProperty.call(req.body, 'level');
+    const parsedLevel = hasLevel ? parseSubjectLevel(level) : null;
+    if (hasLevel && !parsedLevel.valid) {
+      return res.status(400).json({ success: false, message: subjectLevelError });
+    }
+
     const scope = categoryScope(req);
     const [existing] = await pool.query(
-      `SELECT s.id FROM subjects s JOIN categories c ON c.id = s.category_id
+      `SELECT s.id, s.name FROM subjects s JOIN categories c ON c.id = s.category_id
        WHERE s.id = ? AND s.category_id = ?${scope.clause ? ` AND ${scope.clause}` : ''}`,
       [subjectId, categoryId, ...scope.params]
     );
     if (!existing.length) return res.status(404).json({ success: false, message: 'Subject not found' });
 
-    const lvl = level ? String(level).toUpperCase() : null;
-    if (lvl && !LEVELS.includes(lvl)) {
-      return res.status(400).json({ success: false, message: `Level must be one of: ${LEVELS.join(', ')}` });
+    const subjectName = typeof name === 'string' && name.trim() ? name.trim() : existing[0].name;
+    if (hasLevel && parsedLevel.level === null) {
+      const [duplicate] = await pool.query(
+        `SELECT s.id FROM subjects s JOIN categories c ON c.id = s.category_id
+         WHERE s.category_id = ? AND s.name = ? AND s.level IS NULL AND s.id <> ?${scope.clause ? ` AND ${scope.clause}` : ''}`,
+        [categoryId, subjectName, subjectId, ...scope.params]
+      );
+      if (duplicate.length) {
+        return res.status(400).json({ success: false, message: `Subject "${subjectName}" already exists as Unclassified` });
+      }
     }
 
+    const assignments = ['s.name = COALESCE(?, s.name)'];
+    const updateParams = [typeof name === 'string' && name.trim() ? name.trim() : null];
+    if (hasLevel) {
+      assignments.push('s.level = ?');
+      updateParams.push(parsedLevel.level);
+    }
     await pool.query(
       `UPDATE subjects s JOIN categories c ON c.id = s.category_id
-       SET s.name = COALESCE(?, s.name), s.level = COALESCE(?, s.level)
+       SET ${assignments.join(', ')}
        WHERE s.id = ? AND s.category_id = ?${scope.clause ? ` AND ${scope.clause}` : ''}`,
-      [name && name.trim() || null, lvl, subjectId, categoryId, ...scope.params]
+      [...updateParams, subjectId, categoryId, ...scope.params]
     );
 
     await pool.query(
@@ -291,7 +334,7 @@ exports.deleteSubject = async (req, res) => {
     await pool.query(
       `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details)
        VALUES (?, 'SUBJECT_DELETED', 'SUBJECT', ?, ?)`,
-      [req.user.id, subjectId, `${existing[0].name} (${existing[0].level})`]
+      [req.user.id, subjectId, `${existing[0].name} (${existing[0].level || 'Unclassified'})`]
     );
 
     res.json({ success: true, message: 'Subject deleted' });
