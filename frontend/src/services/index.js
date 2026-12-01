@@ -276,7 +276,7 @@ export const educationService = {
   deleteEducationalCategory: (id) => api.delete(`/education/educational-categories/${id}`),
 
   // Secondary Classes
-  listSecondaryClasses: () => api.get('/education/secondary-classes'),
+  listSecondaryClasses: (params) => api.get('/education/secondary-classes', { params }),
   createSecondaryClass: (data) => api.post('/education/secondary-classes', data),
   updateSecondaryClass: (id, data) => api.put(`/education/secondary-classes/${id}`, data),
   deleteSecondaryClass: (id) => api.delete(`/education/secondary-classes/${id}`),
@@ -288,7 +288,7 @@ export const educationService = {
   deleteAcademicCombination: (id) => api.delete(`/education/academic-combinations/${id}`),
 
   // Vocational Levels
-  listVocationalLevels: () => api.get('/education/vocational-levels'),
+  listVocationalLevels: (params) => api.get('/education/vocational-levels', { params }),
   createVocationalLevel: (data) => api.post('/education/vocational-levels', data),
   updateVocationalLevel: (id, data) => api.put(`/education/vocational-levels/${id}`, data),
   deleteVocationalLevel: (id) => api.delete(`/education/vocational-levels/${id}`),

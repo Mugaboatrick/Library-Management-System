@@ -142,6 +142,12 @@ The migration attributes historical categories only when a single administrator 
 
 Ordinary administrators are scoped server-side to their own `owner_admin_id` for management APIs, including configuration lookups and book/import references. The Super Admin remains global and receives creator identity fields in management lists. The unauthenticated public catalog intentionally remains global for approved public records.
 
+## Linking e-books to education classes
+
+The Add/Edit E-Book forms use the selected Education Category ID to load its registered classes. Secondary categories load `secondary_classes`; vocational categories load their registered `vocational_levels` in the same Class field. The API filters each list by category ID and validates the category/class relationship when creating or updating an e-book.
+
+On an existing installation, back up and verify the database, then apply `database\\migrations\\2026-11-30_ebook_education_class.sql` after the educational structure and education ownership migrations. The migration adds nullable e-book relationships to `educational_categories`, `secondary_classes`, and `vocational_levels`; existing e-books are preserved and remain unassigned because their legacy `grade_level` text is not reliable evidence of a specific category/class relationship.
+
 ## Enabling DEAR Book Club
 
 The DEAR Book Club module uses the existing `users` table and does not create duplicate student accounts. It adds one membership-history table with four fixed categories. Existing installations must take and verify a database backup, then apply:

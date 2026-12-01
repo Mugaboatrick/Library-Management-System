@@ -61,6 +61,85 @@ async function validateCategorySubject(section, subject, user, ownerAdminId) {
   return null;
 }
 
+function parseOptionalId(value) {
+  if (value === undefined || value === null || value === '') return { value: null };
+  if (typeof value !== 'string' && typeof value !== 'number') return { error: true };
+  const raw = String(value).trim();
+  if (!/^[1-9]\d*$/.test(raw)) return { error: true };
+  return { value: Number(raw) };
+}
+
+async function validateEbookEducationClass(
+  educationalCategoryId,
+  secondaryClassId,
+  vocationalLevelId,
+  user,
+  ebookOwnerId
+) {
+  const parsedCategoryId = parseOptionalId(educationalCategoryId);
+  const parsedSecondaryClassId = parseOptionalId(secondaryClassId);
+  const parsedVocationalLevelId = parseOptionalId(vocationalLevelId);
+  if (parsedCategoryId.error || parsedSecondaryClassId.error || parsedVocationalLevelId.error) {
+    return { message: 'Education category and class IDs must be positive integers.' };
+  }
+
+  if (!parsedCategoryId.value) {
+    if (parsedSecondaryClassId.value || parsedVocationalLevelId.value) {
+      return { message: 'Select an education category before choosing a class.' };
+    }
+    return {
+      educational_category_id: null,
+      secondary_class_id: null,
+      vocational_level_id: null,
+      class_name: null
+    };
+  }
+
+  const categoryScope = ebookOwnerId !== undefined && ebookOwnerId !== null
+    ? { clause: 'ec.owner_admin_id <=> ?', params: [ebookOwnerId] }
+    : adminOwnerScope(user, 'ec.owner_admin_id');
+  const [categories] = await pool.query(
+    `SELECT ec.id, ec.pathway, ec.owner_admin_id
+     FROM educational_categories ec
+     WHERE ec.id = ?${categoryScope.clause ? ` AND ${categoryScope.clause}` : ''}
+     LIMIT 1`,
+    [parsedCategoryId.value, ...categoryScope.params]
+  );
+  const category = categories[0];
+  if (!category) return { message: 'The selected education category is unavailable.' };
+
+  const isVocational = category.pathway === 'VOCATIONAL';
+  const classId = isVocational ? parsedVocationalLevelId.value : parsedSecondaryClassId.value;
+  const wrongPathClassId = isVocational ? parsedSecondaryClassId.value : parsedVocationalLevelId.value;
+  if (wrongPathClassId) {
+    return { message: 'The selected class does not belong to this education category.' };
+  }
+
+  let className = null;
+  if (classId) {
+    const table = isVocational ? 'vocational_levels' : 'secondary_classes';
+    const [classes] = await pool.query(
+      `SELECT edu_class.id, edu_class.name
+       FROM ${table} edu_class
+       WHERE edu_class.id = ?
+         AND edu_class.educational_category_id = ?
+         AND edu_class.owner_admin_id <=> ?`,
+      [classId, category.id, category.owner_admin_id]
+    );
+    if (!classes.length) {
+      return { message: 'The selected class does not belong to this education category.' };
+    }
+    className = classes[0].name;
+  }
+
+  return {
+    educational_category_id: category.id,
+    secondary_class_id: isVocational ? null : classId,
+    vocational_level_id: isVocational ? classId : null,
+    class_name: className
+  };
+}
+
 function makeReadToken(userId, ebookId) {
   return jwt.sign(
     { purpose: 'ebook_read', user: Number(userId), ebook: Number(ebookId) },
@@ -115,12 +194,26 @@ exports.uploadEbook = async (req, res) => {
       return v;
     };
 
-    const { title, author, subject, section, grade_level, isbn, qr_code } = {
+    const {
+      title,
+      author,
+      subject,
+      section,
+      grade_level,
+      educational_category_id,
+      secondary_class_id,
+      vocational_level_id,
+      isbn,
+      qr_code
+    } = {
       title: field('title'),
       author: field('author'),
       subject: field('subject'),
       section: field('section'),
       grade_level: field('grade_level'),
+      educational_category_id: field('educational_category_id'),
+      secondary_class_id: field('secondary_class_id'),
+      vocational_level_id: field('vocational_level_id'),
       isbn: field('isbn'),
       qr_code: field('qr_code')
     };
@@ -133,6 +226,15 @@ exports.uploadEbook = async (req, res) => {
     const relationError = await validateCategorySubject(sectionName, subjectName, req.user);
     if (relationError) {
       return res.status(400).json({ success: false, message: relationError.message });
+    }
+    const educationRelation = await validateEbookEducationClass(
+      educational_category_id,
+      secondary_class_id,
+      vocational_level_id,
+      req.user
+    );
+    if (educationRelation.message) {
+      return res.status(400).json({ success: false, message: educationRelation.message });
     }
 
     const cover = req.files?.cover?.[0];
@@ -149,9 +251,14 @@ exports.uploadEbook = async (req, res) => {
     const isProtected = accessMode === 'READ_BORROW' ? 0 : 1;
 
     const [result] = await pool.query(
-      `INSERT INTO ebooks (title, author, subject, section, grade_level, isbn, qr_code, file_path, file_size, format, is_protected, access_mode, cover_image, uploaded_by, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')`,
-      [title, author || null, subjectName || null, sectionName || null, grade_level || null, isbn || null, qr_code || null,
+      `INSERT INTO ebooks (title, author, subject, section, grade_level, educational_category_id, secondary_class_id, vocational_level_id, isbn, qr_code, file_path, file_size, format, is_protected, access_mode, cover_image, uploaded_by, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')`,
+      [title, author || null, subjectName || null, sectionName || null,
+       educationRelation.class_name ? null : (grade_level || null),
+       educationRelation.educational_category_id,
+       educationRelation.secondary_class_id,
+       educationRelation.vocational_level_id,
+       isbn || null, qr_code || null,
        file.filename, file.size, format, isProtected, accessMode, coverPath, adminOwnerId(req.user)]
     );
 
@@ -216,13 +323,36 @@ exports.listEbooks = async (req, res) => {
     const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
     const [[count]] = await pool.query(`SELECT COUNT(*) AS total FROM ebooks e ${whereClause}`, params);
+    const educationOwnerMatch = isConfirmedSuperAdmin(req.user)
+      ? ''
+      : 'AND education_category.owner_admin_id <=> e.uploaded_by';
+    const classOwnerMatch = isConfirmedSuperAdmin(req.user)
+      ? ''
+      : 'AND edu_class.owner_admin_id <=> e.uploaded_by';
+    const levelOwnerMatch = isConfirmedSuperAdmin(req.user)
+      ? ''
+      : 'AND vocational_level.owner_admin_id <=> e.uploaded_by';
 
     const [rows] = await pool.query(
-      `SELECT e.id, e.title, e.author, e.subject, e.section, e.grade_level, e.isbn, e.qr_code, e.publish_year, e.file_size, e.format, e.is_protected, e.access_mode, e.cover_image, e.status, e.created_at
+      `SELECT e.id, e.title, e.author, e.subject, e.section, e.grade_level,
+              e.educational_category_id, education_category.name AS educational_category_name,
+              e.secondary_class_id, e.vocational_level_id,
+              COALESCE(edu_class.name, vocational_level.name, e.grade_level) AS class_name,
+              e.isbn, e.qr_code, e.publish_year, e.file_size, e.format, e.is_protected, e.access_mode, e.cover_image, e.status, e.created_at
               ${isConfirmedSuperAdmin(req.user)
                 ? ", e.uploaded_by AS owner_admin_id, CONCAT(owner.first_name, ' ', owner.last_name) AS owner_admin_name, owner.role AS owner_admin_role"
                 : ''}
        FROM ebooks e
+       LEFT JOIN educational_categories education_category
+         ON education_category.id = e.educational_category_id ${educationOwnerMatch}
+       LEFT JOIN secondary_classes edu_class
+         ON edu_class.id = e.secondary_class_id
+        AND edu_class.educational_category_id = e.educational_category_id
+        ${classOwnerMatch}
+       LEFT JOIN vocational_levels vocational_level
+         ON vocational_level.id = e.vocational_level_id
+        AND vocational_level.educational_category_id = e.educational_category_id
+        ${levelOwnerMatch}
        ${isConfirmedSuperAdmin(req.user) ? 'LEFT JOIN users owner ON owner.id = e.uploaded_by' : ''}
        ${whereClause} ORDER BY e.created_at DESC LIMIT ? OFFSET ?`,
       [...params, parseInt(limit), offset]
@@ -438,7 +568,19 @@ exports.downloadEbook = async (req, res) => {
 exports.updateEbook = async (req, res) => {
   try {
     const { id } = req.params;
-    const { title, author, subject, section, grade_level, isbn, qr_code, publish_year } = req.body;
+    const {
+      title,
+      author,
+      subject,
+      section,
+      grade_level,
+      educational_category_id,
+      secondary_class_id,
+      vocational_level_id,
+      isbn,
+      qr_code,
+      publish_year
+    } = req.body;
 
     if (!/^[1-9]\d*$/.test(String(id))) {
       return res.status(404).json({ success: false, message: 'E-book not found' });
@@ -466,13 +608,33 @@ exports.updateEbook = async (req, res) => {
 
     const ownerScope = adminOwnerScope(req.user, 'uploaded_by');
     const [exist] = await pool.query(
-      `SELECT id, section, subject, uploaded_by FROM ebooks WHERE id = ?
+      `SELECT id, section, subject, uploaded_by, grade_level,
+              educational_category_id, secondary_class_id, vocational_level_id
+       FROM ebooks WHERE id = ?
        ${ownerScope.clause ? `AND ${ownerScope.clause}` : ''}`,
       [id, ...ownerScope.params]
     );
     if (exist.length === 0) return res.status(404).json({ success: false, message: 'E-book not found' });
 
     const current = exist[0];
+    const educationFieldsProvided = [
+      'educational_category_id',
+      'secondary_class_id',
+      'vocational_level_id'
+    ].some((key) => Object.prototype.hasOwnProperty.call(req.body, key));
+    let educationRelation = null;
+    if (educationFieldsProvided) {
+      educationRelation = await validateEbookEducationClass(
+        educational_category_id !== undefined ? educational_category_id : current.educational_category_id,
+        secondary_class_id !== undefined ? secondary_class_id : current.secondary_class_id,
+        vocational_level_id !== undefined ? vocational_level_id : current.vocational_level_id,
+        req.user,
+        current.uploaded_by
+      );
+      if (educationRelation.message) {
+        return res.status(400).json({ success: false, message: educationRelation.message });
+      }
+    }
     const nextSection = section !== undefined ? clean(section) : clean(current.section);
     const nextSubject = subject !== undefined ? clean(subject) : clean(current.subject);
 
@@ -501,7 +663,10 @@ exports.updateEbook = async (req, res) => {
         author = COALESCE(?, author),
         subject = IF(?, ?, subject),
         section = IF(?, ?, section),
-        grade_level = COALESCE(?, grade_level), isbn = COALESCE(?, isbn),
+        educational_category_id = IF(?, ?, educational_category_id),
+        secondary_class_id = IF(?, ?, secondary_class_id),
+        vocational_level_id = IF(?, ?, vocational_level_id),
+        grade_level = IF(?, ?, grade_level), isbn = COALESCE(?, isbn),
         qr_code = COALESCE(?, qr_code),
         publish_year = CASE
           WHEN ? IS NULL THEN publish_year
@@ -515,7 +680,14 @@ exports.updateEbook = async (req, res) => {
         nextSubject || null,
         sectionProvided,
         nextSection || null,
-        grade_level,
+        educationFieldsProvided ? 1 : 0,
+        educationRelation?.educational_category_id ?? null,
+        educationFieldsProvided ? 1 : 0,
+        educationRelation?.secondary_class_id ?? null,
+        educationFieldsProvided ? 1 : 0,
+        educationRelation?.vocational_level_id ?? null,
+        educationFieldsProvided || grade_level !== undefined ? 1 : 0,
+        educationFieldsProvided ? null : grade_level,
         isbn,
         qr_code ?? null,
         publish_year,

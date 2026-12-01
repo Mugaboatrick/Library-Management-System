@@ -6,6 +6,7 @@ import AdminLayout from '../../components/layout/AdminLayout';
 import Modal from '../../components/common/Modal';
 import CategoryManager from '../../components/admin/CategoryManager';
 import AddEbookPanel from '../../components/admin/AddEbookPanel';
+import EbookEducationFields from '../../components/admin/EbookEducationFields';
 import LanguageSelect from '../../components/admin/LanguageSelect';
 import { ebookService, bookService, categoryService, languageService, reportService, fetchAllPages } from '../../services';
 import { notifications as toast } from '../../utils/notifications';
@@ -26,7 +27,21 @@ const AdminEbooks = () => {
   const [search, setSearch] = useState('');
   const [uploadModal, setUploadModal] = useState(false);
   const [uploadTab, setUploadTab] = useState('hard');
-  const [form, setForm] = useState({ title: '', author: '', category: '', subject: '', section: '', grade_level: '', language_id: '', isbn: '', access_mode: 'READ_ONLY', qr_code: '' });
+  const [form, setForm] = useState({
+    title: '',
+    author: '',
+    category: '',
+    subject: '',
+    section: '',
+    grade_level: '',
+    educational_category_id: '',
+    secondary_class_id: '',
+    vocational_level_id: '',
+    language_id: '',
+    isbn: '',
+    access_mode: 'READ_ONLY',
+    qr_code: ''
+  });
   const [hardForm, setHardForm] = useState({ shelf_location: '', copies: 1, first_copy_code: '' });
   const [captureScanOpen, setCaptureScanOpen] = useState(false);
   const [captureError, setCaptureError] = useState('');
@@ -52,8 +67,20 @@ const AdminEbooks = () => {
   // Edit e-book modal (metadata + access status).
   const [editModal, setEditModal] = useState(false);
   const [editId, setEditId] = useState(null);
-  const [editForm, setEditForm] = useState({ title: '', author: '', subject: '', section: '', grade_level: '', isbn: '', access_mode: 'READ_ONLY' });
+  const [editForm, setEditForm] = useState({
+    title: '',
+    author: '',
+    subject: '',
+    section: '',
+    grade_level: '',
+    educational_category_id: '',
+    secondary_class_id: '',
+    vocational_level_id: '',
+    isbn: '',
+    access_mode: 'READ_ONLY'
+  });
   const [editSaving, setEditSaving] = useState(false);
+  const [editEducationDirty, setEditEducationDirty] = useState(false);
 
   // Generated linear barcodes are saved as the first copy's code and can be
   // scanned later from the Borrow/Return page.
@@ -441,7 +468,21 @@ const AdminEbooks = () => {
         // barcode already printed on the book, if it has one.
         setSavedLabelCopyId(res.data.first_copy_id ?? null);
         setUploadModal(false);
-        setForm({ title: '', author: '', category: '', subject: '', section: '', grade_level: '', language_id: '', isbn: '', access_mode: 'READ_ONLY', qr_code: '' });
+        setForm({
+          title: '',
+          author: '',
+          category: '',
+          subject: '',
+          section: '',
+          grade_level: '',
+          educational_category_id: '',
+          secondary_class_id: '',
+          vocational_level_id: '',
+          language_id: '',
+          isbn: '',
+          access_mode: 'READ_ONLY',
+          qr_code: ''
+        });
         setHardForm({ shelf_location: '', copies: 1, first_copy_code: '' });
         load();
         if (label) {
@@ -466,6 +507,9 @@ const AdminEbooks = () => {
     if (form.subject) fd.append('subject', form.subject);
     if (form.category) fd.append('section', form.category);
     if (form.grade_level) fd.append('grade_level', form.grade_level);
+    if (form.educational_category_id) fd.append('educational_category_id', form.educational_category_id);
+    if (form.secondary_class_id) fd.append('secondary_class_id', form.secondary_class_id);
+    if (form.vocational_level_id) fd.append('vocational_level_id', form.vocational_level_id);
     if (form.qr_code) fd.append('qr_code', form.qr_code);
     fd.append('access_mode', form.access_mode);
 
@@ -473,7 +517,20 @@ const AdminEbooks = () => {
       const res = await ebookService.upload(fd);
       toast.success(res.data.message);
       setUploadModal(false);
-      setForm({ title: '', author: '', category: '', subject: '', section: '', grade_level: '', isbn: '', access_mode: 'READ_ONLY', qr_code: '' });
+      setForm({
+        title: '',
+        author: '',
+        category: '',
+        subject: '',
+        section: '',
+        grade_level: '',
+        educational_category_id: '',
+        secondary_class_id: '',
+        vocational_level_id: '',
+        isbn: '',
+        access_mode: 'READ_ONLY',
+        qr_code: ''
+      });
       setHardForm({ shelf_location: '', copies: 1, first_copy_code: '' });
       setFile(null);
       setCover(null);
@@ -521,9 +578,13 @@ const AdminEbooks = () => {
       subject: eb.subject || '',
       section: eb.section || '',
       grade_level: eb.grade_level || '',
+      educational_category_id: eb.educational_category_id ? String(eb.educational_category_id) : '',
+      secondary_class_id: eb.secondary_class_id ? String(eb.secondary_class_id) : '',
+      vocational_level_id: eb.vocational_level_id ? String(eb.vocational_level_id) : '',
       isbn: eb.isbn || '',
       access_mode: eb.access_mode || 'READ_ONLY'
     });
+    setEditEducationDirty(false);
     setEditModal(true);
   };
 
@@ -549,6 +610,11 @@ const AdminEbooks = () => {
         subject: editForm.subject || null,
         section: editForm.section || null,
         grade_level: editForm.grade_level,
+        ...(editEducationDirty ? {
+          educational_category_id: editForm.educational_category_id || null,
+          secondary_class_id: editForm.secondary_class_id || null,
+          vocational_level_id: editForm.vocational_level_id || null
+        } : {}),
         isbn: editForm.isbn || null
       });
       const current = ebooks.find((b) => b.id === editId);
@@ -802,7 +868,8 @@ const AdminEbooks = () => {
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Author</th>
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Subject</th>
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Section</th>
-                  <th className="text-left px-4 py-3 font-semibold text-gray-600">Level</th>
+                  <th className="text-left px-4 py-3 font-semibold text-gray-600">Education Category</th>
+                  <th className="text-left px-4 py-3 font-semibold text-gray-600">Class</th>
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Format</th>
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Size</th>
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Actions</th>
@@ -829,9 +896,10 @@ const AdminEbooks = () => {
                     <td className="px-4 py-3">
                       <span className="px-2 py-0.5 bg-violet-50 text-violet-700 ring-1 ring-violet-100 rounded-md text-xs font-medium">a {eb.section || eb.subject || '—'}</span>
                     </td>
+                    <td className="px-4 py-3">{eb.educational_category_name || <span className="text-gray-300">—</span>}</td>
                     <td className="px-4 py-3">
-                      {eb.grade_level ? (
-                        <span className="inline-flex items-center justify-center min-w-[2rem] px-1.5 py-0.5 bg-green-50 text-green-700 ring-1 ring-green-100 rounded-md text-xs font-semibold">{eb.grade_level}</span>
+                      {(eb.class_name || eb.grade_level) ? (
+                        <span className="inline-flex items-center justify-center px-1.5 py-0.5 bg-green-50 text-green-700 ring-1 ring-green-100 rounded-md text-xs font-semibold">{eb.class_name || eb.grade_level}</span>
                       ) : <span className="text-gray-300">—</span>}
                     </td>
                     <td className="px-4 py-3">
@@ -932,7 +1000,7 @@ const AdminEbooks = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Category</label>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Book Category</label>
               <select
                 value={editForm.section}
                 onChange={(e) => {
@@ -988,18 +1056,26 @@ const AdminEbooks = () => {
                 </p>
               )}
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Level</label>
-              <select
-                value={editForm.grade_level}
-                onChange={(e) => setEditForm({ ...editForm, grade_level: e.target.value })}
-                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none"
-              >
-                <option value="">--</option>
-                {['S1', 'S2', 'S3', 'S4', 'S5', 'S6'].map((l) => (
-                  <option key={l} value={l}>{l}</option>
-                ))}
-              </select>
+            <div className="sm:col-span-2">
+              <EbookEducationFields
+                educationalCategoryId={editForm.educational_category_id}
+                secondaryClassId={editForm.secondary_class_id}
+                vocationalLevelId={editForm.vocational_level_id}
+                onEducationCategoryChange={(id) => {
+                  setEditEducationDirty(true);
+                  setEditForm((current) => ({
+                    ...current,
+                    educational_category_id: id,
+                    secondary_class_id: '',
+                    vocational_level_id: '',
+                    grade_level: ''
+                  }));
+                }}
+                onClassChange={(classFields) => {
+                  setEditEducationDirty(true);
+                  setEditForm((current) => ({ ...current, ...classFields }));
+                }}
+              />
             </div>
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1">ISBN</label>
@@ -1109,12 +1185,17 @@ const AdminEbooks = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1">Category *</label>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">{uploadTab === 'hard' ? 'Category *' : 'Book Category *'}</label>
                   <select
                     value={form.category}
                     onChange={(e) => {
                       const category = e.target.value;
-                      setForm(f => ({ ...f, category, subject: '', grade_level: 'S1' }));
+                      setForm((current) => ({
+                        ...current,
+                        category,
+                        subject: '',
+                        grade_level: uploadTab === 'hard' ? (current.grade_level || 'S1') : current.grade_level
+                      }));
                     }}
                     className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none"
                   >
@@ -1154,16 +1235,35 @@ const AdminEbooks = () => {
                     </p>
                   )}
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1">Level</label>
-                  <select
-                    value={form.grade_level}
-                    onChange={(e) => setForm({ ...form, grade_level: e.target.value })}
-                    className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none"
-                  >
-                    {['S1','S2','S3','S4','S5','S6'].map((l) => <option key={l} value={l}>{l}</option>)}
-                  </select>
-                </div>
+                {uploadTab === 'hard' ? (
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1">Level</label>
+                    <select
+                      value={form.grade_level}
+                      onChange={(e) => setForm({ ...form, grade_level: e.target.value })}
+                      className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 focus:outline-none"
+                    >
+                      {['S1','S2','S3','S4','S5','S6'].map((l) => <option key={l} value={l}>{l}</option>)}
+                    </select>
+                  </div>
+                ) : (
+                  <EbookEducationFields
+                    educationalCategoryId={form.educational_category_id}
+                    secondaryClassId={form.secondary_class_id}
+                    vocationalLevelId={form.vocational_level_id}
+                    onEducationCategoryChange={(id) => setForm((current) => ({
+                      ...current,
+                      educational_category_id: id,
+                      secondary_class_id: '',
+                      vocational_level_id: '',
+                      grade_level: ''
+                    }))}
+                    onClassChange={(classFields) => setForm((current) => ({
+                      ...current,
+                      ...classFields
+                    }))}
+                  />
+                )}
               </div>
             </div>
           </div>

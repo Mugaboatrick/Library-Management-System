@@ -21,7 +21,7 @@ const MENU = [
   // Librarian-only. Students and teachers must ask a librarian to reset it,
   // so the section is withheld from them rather than just disabled.
   { key: 'security', icon: '', label: 'Change Password', desc: 'Update your password', roles: ['LIBRARIAN'] },
-  { key: 'shelf-locations', icon: '', label: 'Shelf Location Management', desc: 'Manage book storage shelves', roles: ['LIBRARIAN'] },
+  { key: 'shelf-locations', icon: '', label: 'Shelf Location Management', desc: 'Manage book storage shelves', adminOnly: true },
   { key: 'session', icon: '', label: 'Session', desc: 'Signing out & session info' }
 ];
 
@@ -392,7 +392,9 @@ const Settings = () => {
   // Role-gated sections are dropped from the visible menu and from the
   // rendered tab, so a non-librarian cannot reach the password form even by
   // setting the active key directly.
-  const menu = MENU.filter((item) => !item.roles || item.roles.includes(user?.role));
+  const menu = MENU.filter((item) => (
+    item.adminOnly ? isLibrarian : (!item.roles || item.roles.includes(user?.role))
+  ));
   const allowedKeys = new Set(menu.map((item) => item.key));
   const activeKey = allowedKeys.has(active) ? active : '';
 

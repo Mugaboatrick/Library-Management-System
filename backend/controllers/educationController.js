@@ -242,6 +242,20 @@ exports.deleteEducationalCategory = async (req, res) => {
 exports.listSecondaryClasses = async (req, res) => {
   try {
     const scope = ownerScope(req, 'sc.owner_admin_id');
+    const categoryId = req.query.educational_category_id;
+    if (categoryId !== undefined && !/^[1-9]\d*$/.test(String(categoryId))) {
+      return res.status(400).json({ success: false, message: 'Invalid education category ID.' });
+    }
+    const filters = [];
+    const params = [];
+    if (scope.clause) {
+      filters.push(scope.clause);
+      params.push(...scope.params);
+    }
+    if (categoryId !== undefined) {
+      filters.push('sc.educational_category_id = ?');
+      params.push(Number(categoryId));
+    }
     const [rows] = await pool.query(
       `SELECT sc.id, sc.educational_category_id, sc.name, sc.description, ec.name AS category_name,
               sc.owner_admin_id${ownerSelect(req)},
@@ -254,9 +268,9 @@ exports.listSecondaryClasses = async (req, res) => {
          ON sc.educational_category_id = ec.id
         AND ec.owner_admin_id <=> sc.owner_admin_id
         ${ownerJoin(req, 'sc.owner_admin_id')}
-       ${scope.clause ? `WHERE ${scope.clause}` : ''}
+       ${filters.length ? `WHERE ${filters.join(' AND ')}` : ''}
        ORDER BY sc.name`,
-      scope.params
+      params
     );
     res.json({ success: true, data: rows });
   } catch (err) {
@@ -679,6 +693,20 @@ exports.deleteAcademicCombination = async (req, res) => {
 exports.listVocationalLevels = async (req, res) => {
   try {
     const scope = ownerScope(req, 'vl.owner_admin_id');
+    const categoryId = req.query.educational_category_id;
+    if (categoryId !== undefined && !/^[1-9]\d*$/.test(String(categoryId))) {
+      return res.status(400).json({ success: false, message: 'Invalid education category ID.' });
+    }
+    const filters = [];
+    const params = [];
+    if (scope.clause) {
+      filters.push(scope.clause);
+      params.push(...scope.params);
+    }
+    if (categoryId !== undefined) {
+      filters.push('vl.educational_category_id = ?');
+      params.push(Number(categoryId));
+    }
     const [rows] = await pool.query(
       `SELECT vl.id, vl.educational_category_id, vl.name, vl.description, ec.name AS category_name,
               vl.owner_admin_id${ownerSelect(req)},
@@ -691,9 +719,9 @@ exports.listVocationalLevels = async (req, res) => {
          ON vl.educational_category_id = ec.id
         AND ec.owner_admin_id <=> vl.owner_admin_id
         ${ownerJoin(req, 'vl.owner_admin_id')}
-       ${scope.clause ? `WHERE ${scope.clause}` : ''}
+       ${filters.length ? `WHERE ${filters.join(' AND ')}` : ''}
        ORDER BY vl.name`,
-      scope.params
+      params
     );
     res.json({ success: true, data: rows });
   } catch (err) {

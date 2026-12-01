@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Modal from '../common/Modal';
 import CategoryManager from './CategoryManager';
+import EbookEducationFields from './EbookEducationFields';
 import { ebookService, categoryService, bookService } from '../../services';
 import { notifications as toast } from '../../utils/notifications';
 import { BookOpen, FileText, Smartphone } from 'lucide-react';
@@ -22,6 +23,9 @@ const EMPTY_FORM = {
   category: '',
   subject: '',
   grade_level: '',
+  educational_category_id: '',
+  secondary_class_id: '',
+  vocational_level_id: '',
   isbn: '',
   link_existing_book: false,
   existing_book_id: '',
@@ -257,6 +261,9 @@ const AddEbookPanel = ({ open, onClose, onSaved, managedCats }) => {
       if (form.subject) fd.append('subject', form.subject.trim());
       if (form.category) fd.append('section', form.category);
       if (form.grade_level) fd.append('grade_level', form.grade_level);
+      if (form.educational_category_id) fd.append('educational_category_id', form.educational_category_id);
+      if (form.secondary_class_id) fd.append('secondary_class_id', form.secondary_class_id);
+      if (form.vocational_level_id) fd.append('vocational_level_id', form.vocational_level_id);
       if (form.isbn) fd.append('isbn', form.isbn.trim());
       if (form.format) fd.append('format', form.format);
       if (form.access_mode) fd.append('access_mode', form.access_mode);
@@ -329,7 +336,7 @@ const AddEbookPanel = ({ open, onClose, onSaved, managedCats }) => {
               />
             </div>
             <div className="sm:col-span-2">
-              <label className={labelCls}>Category</label>
+              <label className={labelCls}>Book Category</label>
               <select
                 value={form.category}
                 onChange={(e) => {
@@ -350,15 +357,22 @@ const AddEbookPanel = ({ open, onClose, onSaved, managedCats }) => {
                 ))}
               </select>
             </div>
-            <div>
-              <label className={labelCls}>Level</label>
-              <select value={form.grade_level} onChange={setField('grade_level')} className={inputCls}>
-                <option value="">-- Select level --</option>
-                {['S1', 'S2', 'S3', 'S4', 'S5', 'S6'].map((l) => (
-                  <option key={l} value={l}>{l}</option>
-                ))}
-              </select>
-            </div>
+            <EbookEducationFields
+              educationalCategoryId={form.educational_category_id}
+              secondaryClassId={form.secondary_class_id}
+              vocationalLevelId={form.vocational_level_id}
+              onEducationCategoryChange={(id) => setForm((current) => ({
+                ...current,
+                educational_category_id: id,
+                secondary_class_id: '',
+                vocational_level_id: '',
+                grade_level: ''
+              }))}
+              onClassChange={(classFields) => setForm((current) => ({
+                ...current,
+                ...classFields
+              }))}
+            />
             <div className="sm:col-span-2">
               <div className="mb-1 flex items-center justify-between gap-3">
                 <label className={`${labelCls} mb-0`}>Subject</label>
