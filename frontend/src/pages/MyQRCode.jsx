@@ -6,6 +6,7 @@ import { authService } from '../services';
 import { buildLibraryCardDataUrl, downloadCardImage } from '../utils/cardRenderer';
 import { notifications as toast } from '../utils/notifications';
 import { BRAND } from '../config/branding';
+import { publicUrl } from '../services/api';
 
 const MyQRCode = () => {
   const { user } = useAuth();
@@ -28,7 +29,8 @@ const MyQRCode = () => {
             setQrDataUrl(dataUrl);
           } catch {
             if (res.data.card?.qr_code_url) {
-              setQrDataUrl(`http://localhost:5000${res.data.card.qr_code_url}`);
+              //setQrDataUrl(`http://localhost:5000${res.data.card.qr_code_url}`);
+              setQrDataUrl(publicUrl(res.data.card.qr_code_url));
             }
           } finally {
             setGeneratingImage(false);
