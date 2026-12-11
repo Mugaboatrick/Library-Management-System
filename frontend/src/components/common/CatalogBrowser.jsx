@@ -145,7 +145,7 @@ const CatalogBrowser = ({ catalog, limit, showToolbar = true, showTabs = true, s
           <p className="text-sm mt-1 text-gray-500">Try a different search or category.</p>
         </div>
       ) : view === 'grid' ? (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
           {shownBooks.map((book) => <GridCard key={`bk-${book.id}`} item={{ ...book, _type: 'book' }} onOpen={setDetail} />)}
           {shownEbooks.map((eb) => <GridCard key={`eb-${eb.id}`} item={{ ...eb, _type: 'ebook', total_copies: 1, available_copies: 1 }} onOpen={setDetail} />)}
         </div>

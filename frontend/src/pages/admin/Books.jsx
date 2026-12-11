@@ -32,7 +32,6 @@ import { BookCover } from '../../components/common/BookCard';
 import { renderBarcodeLabelBarsDataUrl, downloadBarcodeLabels, printBarcodeLabels } from '../../utils/barcode';
 import { useManagedCategories } from '../../hooks/useManagedCategories';
 import { useNotifications } from '../../context/NotificationContext';
-import { formatCurrency } from '../../utils/currency';
 import { useAuth } from '../../context/AuthContext';
 import { isSuperAdmin } from '../../utils/userRoles';
 
@@ -621,80 +620,56 @@ const AdminBooks = () => {
           </div>
 
           {visibleBooks.length > 0 ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
               {visibleBooks.map((book) => (
-                <article key={book.key} className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
-                  <div className="flex h-36 w-full items-center justify-center border-b border-gray-100 bg-gray-50 sm:h-40">
-                      <BookCover
-                        item={{ ...book, _type: book.type === 'ebook' ? 'ebook' : 'book' }}
-                        className="aspect-[3/4] h-32 w-24 max-w-full overflow-hidden rounded-sm shadow-sm sm:h-36 sm:w-[6.75rem]"
-                      />
+                <article key={book.key} className="flex min-w-0 flex-col items-center text-center">
+                  <div className="flex h-52 w-full items-center justify-center">
+                    <BookCover
+                      item={{ ...book, _type: book.type === 'ebook' ? 'ebook' : 'book' }}
+                      className="h-48 w-36 max-w-full overflow-hidden rounded-sm shadow-sm"
+                    />
                   </div>
-                    <div className="flex flex-1 flex-col p-3">
-                      <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                  <div className="flex w-full flex-1 flex-col items-center">
+                    <p className="mt-2 min-h-5 w-full truncate text-xs font-semibold uppercase tracking-widest text-gray-500" title={book.author || ''}>
+                      {book.author || 'Author not specified'}
+                    </p>
+                    <h3 className="mt-1 line-clamp-2 min-h-10 w-full break-words text-sm font-bold uppercase leading-5 tracking-wide text-amber-700" title={book.title}>
+                      {book.title || 'Untitled book'}
+                    </h3>
+                    <div className="mt-2 flex min-h-6 flex-wrap items-center justify-center gap-1.5">
                       {formatPill(book.tableFormat)}
                       {statusPill(book.tableStatus)}
                     </div>
-                      <h3 className="line-clamp-2 min-h-9 break-words text-sm font-semibold leading-[1.125rem] text-gray-900" title={book.title}>
-                      {book.title || 'Untitled book'}
-                    </h3>
-                      <p className="mt-1 truncate text-xs text-gray-600" title={book.author || ''}>
-                      {book.author || 'Author not specified'}
+                    <p className="mt-1 text-xs text-gray-500">
+                      {book.type === 'book'
+                        ? `${book.availableCopies} of ${book.totalCopies} available`
+                        : 'Digital title'}
                     </p>
-                      <dl className="mt-2 space-y-1 text-xs">
-                      <div className="flex min-w-0 gap-1">
-                        <dt className="shrink-0 text-gray-500">Year</dt>
-                        <dd className="truncate text-gray-700">{book.year || '—'}</dd>
-                      </div>
-                      <div className="flex min-w-0 gap-1">
-                        <dt className="shrink-0 text-gray-500">Level</dt>
-                        <dd className="truncate text-gray-700">{book.level || '—'}</dd>
-                      </div>
-                      <div className="flex min-w-0 gap-1">
-                        <dt className="shrink-0 text-gray-500">Category</dt>
-                        <dd className="truncate text-gray-700" title={book.category}>{book.category || '—'}</dd>
-                      </div>
-                      {book.type === 'book' && (
-                        <div className="flex min-w-0 gap-1">
-                          <dt className="shrink-0 text-gray-500">Price</dt>
-                          <dd className="truncate text-gray-700">
-                            {book.price == null ? '—' : formatCurrency(book.price, book.currency_code || 'RWF')}
-                          </dd>
-                        </div>
-                      )}
-                      <div className="flex min-w-0 gap-1">
-                        <dt className="shrink-0 text-gray-500">Availability</dt>
-                        <dd className="truncate text-gray-700">
-                          {book.type === 'book'
-                            ? `${book.availableCopies} of ${book.totalCopies} copies available`
-                            : book.tableStatus || '—'}
-                        </dd>
-                      </div>
-                      {showOwners && (
-                        <div className="flex min-w-0 gap-1">
-                          <dt className="shrink-0 text-gray-500">Owner</dt>
-                          <dd className="truncate text-gray-700">
-                            {book.owner_admin_name || (book.owner_admin_id ? `Former admin #${book.owner_admin_id}` : 'Unassigned historical record')}
-                          </dd>
-                        </div>
-                      )}
-                    </dl>
+                    {showOwners && (
+                      <p
+                        className="mt-1 w-full truncate text-xs text-gray-500"
+                        title={book.owner_admin_name || ''}
+                      >
+                        Owner: {book.owner_admin_name || (book.owner_admin_id ? `Former admin #${book.owner_admin_id}` : 'Unassigned historical record')}
+                      </p>
+                    )}
                     <button
                       type="button"
                       onClick={() => openView(book)}
-                      className="mt-3 w-full rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-primary-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+                      className="mt-3 w-full rounded-md bg-primary-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-primary-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
                     >
                       View Details
                     </button>
-                    <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5 border-t border-gray-100 pt-2">
+                    <div className="mt-2 grid w-full grid-cols-2 gap-1.5">
                       <button
                         type="button"
                         onClick={() => openEdit(book)}
                         aria-label={`Edit ${book.title || 'book'}`}
-                        title="Edit"
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:bg-primary-50 hover:text-primary-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+                        title="Edit Book"
+                        className="inline-flex min-h-9 items-center justify-center gap-1 rounded-md px-1 text-xs font-medium text-gray-600 transition hover:bg-primary-50 hover:text-primary-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
                       >
                         <Pencil className="h-4 w-4" />
+                        <span>Edit</span>
                       </button>
                       {book.type === 'book' && (
                         <button
@@ -704,10 +679,11 @@ const AdminBooks = () => {
                             setAddCopyOpen(true);
                           }}
                           aria-label={`Manage copies for ${book.title || 'book'}`}
-                          title="Manage Copies"
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:bg-purple-50 hover:text-purple-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600"
+                          title="Manage Copies / Shelving"
+                          className="inline-flex min-h-9 items-center justify-center gap-1 rounded-md px-1 text-xs font-medium text-gray-600 transition hover:bg-purple-50 hover:text-purple-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600"
                         >
                           <Layers className="h-4 w-4" />
+                          <span>Copies</span>
                         </button>
                       )}
                       {book.type === 'book' && book.tableStatus !== 'RETIRED' && (
@@ -717,7 +693,7 @@ const AdminBooks = () => {
                           aria-label={`Retire ${book.title || 'book'}`}
                           title={book.totalCopies > 0 ? 'Retire book' : 'Add at least one physical copy before retiring'}
                           disabled={book.totalCopies === 0}
-                          className="inline-flex h-9 items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold text-amber-700 transition hover:bg-amber-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="inline-flex min-h-9 items-center justify-center gap-1 rounded-md px-1 text-xs font-medium text-amber-700 transition hover:bg-amber-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Archive className="h-4 w-4" />
                           <span>Retire</span>
@@ -727,10 +703,11 @@ const AdminBooks = () => {
                         type="button"
                         onClick={() => handleDeleteBook(book)}
                         aria-label={`Delete ${book.title || 'book'}`}
-                        title="Delete"
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:bg-red-50 hover:text-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                        title="Delete Book"
+                        className="inline-flex min-h-9 items-center justify-center gap-1 rounded-md px-1 text-xs font-medium text-gray-600 transition hover:bg-red-50 hover:text-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                       >
                         <Trash2 className="h-4 w-4" />
+                        <span>Delete</span>
                       </button>
                     </div>
                   </div>

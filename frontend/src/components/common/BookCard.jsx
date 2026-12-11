@@ -113,35 +113,36 @@ const TypeBadge = ({ item }) => (
 );
 
 export const GridCard = ({ item, onOpen }) => (
-  <div className="bg-white rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition overflow-hidden flex flex-col">
-    <BookCover item={item} className="h-40" />
-    <div className="p-3.5 flex flex-col flex-1">
-      <h4 className="font-bold text-gray-800 text-sm leading-snug break-words">{item.title}</h4>
-
-      <p className={`text-xs mt-1 leading-snug break-words ${hasAuthor(item) ? 'text-gray-600' : 'text-gray-500 italic'}`}>
-        {authorLine(item)}
+  <article className="flex min-w-0 flex-col items-center text-center">
+    <div className="flex h-52 w-full items-center justify-center">
+      <BookCover item={item} className="h-48 w-36 max-w-full overflow-hidden rounded-sm shadow-sm" />
+    </div>
+    <div className="flex w-full flex-1 flex-col items-center">
+      <p
+        className={`mt-2 min-h-5 w-full truncate text-xs font-semibold uppercase tracking-widest ${hasAuthor(item) ? 'text-gray-500' : 'italic text-gray-500'}`}
+        title={item.author || ''}
+      >
+        {authorOf(item)}
       </p>
-
-      <div className="mt-1.5 space-y-0.5">
-        <DetailLines item={item} />
-      </div>
-
-      <div className="flex-1"></div>
-
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <h4
+        className="mt-1 line-clamp-2 min-h-10 w-full break-words text-sm font-bold uppercase leading-5 tracking-wide text-amber-700"
+        title={item.title}
+      >
+        {item.title || 'Untitled book'}
+      </h4>
+      <div className="mt-2 flex min-h-6 flex-wrap items-center justify-center gap-1.5">
         <TypeBadge item={item} />
         {availabilityBadge(item)}
       </div>
-
       <button
         type="button"
         onClick={() => onOpen(item)}
-        className="mt-2.5 w-full py-2 rounded-lg bg-[#8DC640] hover:bg-[#7ab332] text-white text-xs font-bold transition"
+        className="mt-3 w-full rounded-md bg-[#8DC640] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#7ab332] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3f6115]"
       >
         View Details
       </button>
     </div>
-  </div>
+  </article>
 );
 
 export const ListRow = ({ item, onOpen }) => (
