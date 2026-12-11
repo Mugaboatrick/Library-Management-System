@@ -326,7 +326,8 @@ exports.analytics = async (req, res) => {
          LEFT JOIN vocational_levels current_vl ON current_vl.id = u.vocational_level_id
          WHERE b.borrow_date BETWEEN ? AND ?
            ${ownerFilter.clause ? `AND ${ownerFilter.clause}` : ''}
-         GROUP BY pathway, level_name
+         GROUP BY COALESCE(b.educational_pathway_snapshot, current_ec.pathway),
+                  COALESCE(b.educational_level_snapshot, current_sc.name, current_vl.name)
        ) counts ON counts.pathway = 'SECONDARY' AND counts.level_name = sc.name
        UNION ALL
        SELECT ec.name AS category, vl.name AS level,
@@ -347,7 +348,8 @@ exports.analytics = async (req, res) => {
          LEFT JOIN vocational_levels current_vl ON current_vl.id = u.vocational_level_id
          WHERE b.borrow_date BETWEEN ? AND ?
            ${ownerFilter.clause ? `AND ${ownerFilter.clause}` : ''}
-         GROUP BY pathway, level_name
+         GROUP BY COALESCE(b.educational_pathway_snapshot, current_ec.pathway),
+                  COALESCE(b.educational_level_snapshot, current_sc.name, current_vl.name)
        ) counts ON counts.pathway = 'VOCATIONAL' AND counts.level_name = vl.name
        ORDER BY category, level`,
       [...range, ...ownerFilter.params, ...range, ...ownerFilter.params]
